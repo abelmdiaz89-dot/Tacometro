@@ -16,10 +16,11 @@
    COLOUR/TYPE: amarillo de seguridad, grafito, blanco de display; Barlow Condensed.
    LAYOUT: una columna; display, visor, botones grandes, ajustes, registro. */
 :root{color-scheme:light dark;
-  --case:light-dark(#f2c200,#1c1d20);--case2:light-dark(#d9ad00,#26282c);
-  --ink:light-dark(#15161a,#f1f1ee);--soft:light-dark(#3c3a2c,#b9b8ae);
-  --lcd:#101317;--lcd-ink:#f3f5f0;--lcd-dim:#8d949c;--hi:#f2c200;--warn:#ff6a3d;--good:#7be0a4;
-  --panel:light-dark(#fff8d6,#151618);--line:light-dark(#c9a400,#34363b)}
+  --case:#f2c200;--case2:#d9ad00;--ink:#15161a;--soft:#3c3a2c;--panel:#fff8d6;--line:#c9a400;
+  --lcd:#101317;--lcd-ink:#f3f5f0;--lcd-dim:#8d949c;--hi:#f2c200;--warn:#ff6a3d;--good:#7be0a4}
+@media (prefers-color-scheme:dark){:root{--case:#1c1d20;--case2:#26282c;--ink:#f1f1ee;--soft:#b9b8ae;--panel:#151618;--line:#34363b}}
+:root[data-theme=light]{--case:#f2c200;--case2:#d9ad00;--ink:#15161a;--soft:#3c3a2c;--panel:#fff8d6;--line:#c9a400}
+:root[data-theme=dark]{--case:#1c1d20;--case2:#26282c;--ink:#f1f1ee;--soft:#b9b8ae;--panel:#151618;--line:#34363b}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -112,10 +113,10 @@ details p{margin:8px 0}
     </div>
   </div>
 
-  <section class="display" aria-live="polite">
+  <section class="display">
     <div class="readout"><span id="rpm" class="dim">----</span><span class="unit">RPM</span></div>
     <div class="sub"><span id="hz">—</span><span id="fps">—</span><span id="sig">—</span></div>
-    <div id="status" class="status info">Tocá «Medir» (abajo) y apuntá al objeto que gira.</div>
+    <div id="status" class="status info" role="status" aria-live="polite">Tocá «Medir» (abajo) y apuntá al objeto que gira.</div>
     <div id="cands" class="cands"></div>
     <div class="bar"><i id="prog"></i></div>
   </section>
@@ -129,7 +130,7 @@ details p{margin:8px 0}
       <button id="zCenter">Centrar</button>
       <button data-z="0.3">Chica</button><button data-z="0.5">Media</button><button data-z="0.8">Grande</button>
     </div>
-    <div class="vhint" id="vhint">Apuntá la <b>cruz al centro del eje</b> · tocá la imagen para ajustar</div>
+    <div class="vhint" id="vhint">Cruz en el <b>centro del eje</b> y el círculo sobre <b>lo que gira</b> (en ventiladores: zona «Grande», que tome las aspas)</div>
   </div>
   <canvas id="spec" aria-label="Espectro de frecuencias"></canvas>
   <section class="card" id="sesCard">
@@ -151,7 +152,7 @@ details p{margin:8px 0}
   <section class="card">
     <h2>Ajustes</h2>
     <div class="row">
-      <label>Marcas por vuelta<small id="marksHelp">Cuántas cosas iguales pasan por la zona en una vuelta: 1 si mirás una chaveta o un tornillo; 3 si mirás las 3 aspas de un ventilador.</small></label>
+      <label>Marcas por vuelta<small id="marksHelp">En Cámara no hace falta: la app cuenta sola las aspas o rayos iguales. Solo se usa en Sonido.</small></label>
       <div class="step"><button id="mDown" aria-label="Menos">−</button><output id="marks">1</output><button id="mUp" aria-label="Más">+</button></div>
     </div>
     <div class="row" style="display:block">
@@ -177,7 +178,7 @@ details p{margin:8px 0}
       <select id="win"><option value="3">Rápida (3 s)</option><option value="5" selected>Normal (5 s)</option><option value="8">Alta (8 s)</option></select>
     </div>
     <div class="row" id="mainsRow">
-      <label for="mainsMotor">Motor directo a la red (sin variador)<small>Opcional. Si lo sabés, descarta velocidades imposibles para un motor de 50 Hz (más de 3000, entre 1500 y 2700, etc.).</small></label>
+      <label for="mainsMotor">Motor directo a la red (sin variador)<small>Opcional. Si lo sabés, descarta velocidades imposibles para un motor de 50 Hz (más de 3000, entre 1500 y 2700, etc.). <b>No lo actives en ventiladores con varias velocidades</b> ni con variador: esos giran más lento.</small></label>
       <input id="mainsMotor" class="switch" type="checkbox">
     </div>
     <div class="row" id="dirRow">
@@ -233,13 +234,55 @@ details p{margin:8px 0}
   // La cámara captura a intervalos regulares (reloj del sensor); los timestamps
   // que entrega el navegador tienen ruido y a veces faltan cuadros. Se estima el
   // período base y se asigna a cada cuadro su índice entero de grilla.
+  // Período base de captura: el intervalo MÁS CORTO que se repite (al menos 10 % de
+  // los intervalos, ±12 %). Si se pierden cuadros, los demás son múltiplos de él.
+  function basePeriod(dts) {
+    const s = dts.filter(d => d > 0).sort((a, b) => a - b);
+    if (s.length < 5) return 0;
+    for (let i = 0; i < s.length; i++) {
+      const lo = s[i] * 0.88, hi = s[i] * 1.12;
+      let j = i, c = [];
+      while (j < s.length && s[j] <= hi) { if (s[j] >= lo) c.push(s[j]); j++; }
+      if (c.length >= Math.max(3, 0.1 * s.length)) return c[c.length >> 1];
+    }
+    return s[s.length >> 1];
+  }
+  // Tramo más largo con ritmo de fotos constante (si la cámara cambió de fps en medio
+  // de la toma, o hubo pausas raras, no se mezclan ritmos distintos).
+  function steadySegment(times) {
+    const n = times.length, dts = [];
+    for (let i = 1; i < n; i++) dts.push(times[i] - times[i - 1]);
+    const sorted = dts.filter(d => d > 0).sort((a, b) => a - b);
+    // candidatos a período: los grupos de intervalos con al menos 10 %
+    const cands = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const v = sorted[i];
+      if (cands.some(c => Math.abs(v - c) / c < 0.12)) continue;
+      const cnt = sorted.filter(d => Math.abs(d - v) / v < 0.12).length;
+      if (cnt >= Math.max(3, 0.1 * sorted.length)) cands.push(v);
+    }
+    let best = { i0: 0, i1: n - 1, b: cands[0] || sorted[sorted.length >> 1], len: -1 };
+    for (const b of cands) {
+      let i0 = 0;
+      for (let i = 1; i <= n; i++) {
+        let ok = i < n;
+        if (ok) { const r = (times[i] - times[i - 1]) / b, k = Math.round(r); ok = k >= 1 && k <= 4 && Math.abs(r - k) < 0.12; }
+        if (!ok) {
+          const len = times[i - 1] - times[i0];
+          if (len > best.len + 1e-9) best = { i0, i1: i - 1, b, len };
+          i0 = i;
+        }
+      }
+    }
+    return best;
+  }
+
   function idealizeTimes(times) {
     const n = times.length;
     if (n < 8) return null;
     const dts = [];
     for (let i = 1; i < n; i++) dts.push(times[i] - times[i - 1]);
-    const s = dts.slice().sort((a, b) => a - b);
-    let base = s[Math.floor(s.length * 0.3)];
+    const base = basePeriod(dts);
     if (!(base > 0)) return null;
     // Primera pasada: índices de grilla
     const k = new Float64Array(n);
@@ -707,30 +750,57 @@ details p{margin:8px 0}
     for (const A of ax) { let m = 0; for (let i = 0; i < n; i++) m += A[i]; m /= n; for (let i = 0; i < n; i++) A[i] -= m; }
     const mainsHz = opt.mainsHz || 50;
     const tc = tt[0];
-    for (let k = 1; k <= 4; k++) {
-      const f0 = k * mainsHz, span = 0.15 * k;
-      let bestF = f0, bestP = -1;
-      for (let f = f0 - span; f <= f0 + span + 1e-9; f += 0.005) {
-        let p = 0;
-        for (const A of ax) {
-          let c = 0, sn = 0;
-          for (let i = 0; i < n; i++) { const ph = TAU * f * (tt[i] - tc); c += A[i] * Math.cos(ph); sn += A[i] * Math.sin(ph); }
-          p += c * c + sn * sn;
-        }
-        if (p > bestP) { bestP = p; bestF = f; }
-      }
-      // ajuste por mínimos cuadrados (seno + coseno) y resta, eje por eje
-      let cc = 0, ss = 0, cs = 0;
+    // Con lecturas desparejas las cuatro líneas NO son independientes (el ajuste de
+    // 100 Hz "devuelve" parte de la de 50 Hz, que con 62,5 lect/s cae en 12,5 Hz = 750 RPM).
+    // Por eso: se estima cada frecuencia sobre el resto ya limpio y al final se ajustan
+    // las cuatro juntas (mínimos cuadrados conjuntos) sobre los datos originales.
+    const orig = ax.map(A => Float64Array.from(A));
+    const basis = (fr) => fr.map(f => {
       const co = new Float64Array(n), si = new Float64Array(n);
-      for (let i = 0; i < n; i++) { const ph = TAU * bestF * (tt[i] - tc); co[i] = Math.cos(ph); si[i] = Math.sin(ph); cc += co[i] * co[i]; ss += si[i] * si[i]; cs += co[i] * si[i]; }
-      const det = cc * ss - cs * cs;
-      if (!(det > 0)) continue;
-      for (const A of ax) {
-        let bc = 0, bs = 0;
-        for (let i = 0; i < n; i++) { bc += A[i] * co[i]; bs += A[i] * si[i]; }
-        const a = (bc * ss - bs * cs) / det, b = (bs * cc - bc * cs) / det;
-        for (let i = 0; i < n; i++) A[i] -= a * co[i] + b * si[i];
+      for (let i = 0; i < n; i++) { const ph = TAU * f * (tt[i] - tc); co[i] = Math.cos(ph); si[i] = Math.sin(ph); }
+      return [co, si];
+    }).flat();
+    // ajuste conjunto; devuelve false (sin tocar nada) si las líneas son casi iguales
+    // entre sí con estas lecturas (mal condicionado)
+    const jointFit = (fr, dry) => {
+      const B = basis(fr), P = B.length;
+      const G = []; for (let a = 0; a < P; a++) { G.push(new Float64Array(P)); for (let b = 0; b <= a; b++) { let s = 0; for (let i = 0; i < n; i++) s += B[a][i] * B[b][i]; G[a][b] = s; G[b][a] = s; } }
+      const res = [];
+      for (let q = 0; q < 3; q++) {
+        const y = orig[q];
+        const M = G.map((r, a) => { let s = 0; for (let i = 0; i < n; i++) s += B[a][i] * y[i]; return [...r, s]; });
+        for (let c = 0; c < P; c++) {
+          let pv = c; for (let r = c + 1; r < P; r++) if (Math.abs(M[r][c]) > Math.abs(M[pv][c])) pv = r;
+          [M[c], M[pv]] = [M[pv], M[c]];
+          if (!(Math.abs(M[c][c]) > 0.05 * n / 2)) return false;
+          for (let r = 0; r < P; r++) if (r !== c) { const fct = M[r][c] / M[c][c]; if (fct) for (let k = c; k <= P; k++) M[r][k] -= fct * M[c][k]; }
+        }
+        const A = Float64Array.from(y);
+        for (let a = 0; a < P; a++) { const w = M[a][P] / M[a][a]; for (let i = 0; i < n; i++) A[i] -= w * B[a][i]; }
+        res.push(A);
       }
+      if (dry) { let e = 0; for (const A of res) for (let i = 0; i < n; i++) e += A[i] * A[i]; return e; }
+      for (let q = 0; q < 3; q++) ax[q] = res[q];
+      return true;
+    };
+    // la red tiene UNA frecuencia (50 Hz ± 0,15); sus armónicas son múltiplos exactos
+    const linePow = (A, f) => { let c = 0, sn = 0; for (let i = 0; i < n; i++) { const ph = TAU * f * (tt[i] - tc); c += A[i] * Math.cos(ph); sn += A[i] * Math.sin(ph); } return c * c + sn * sn; };
+    // frecuencia de la red: la que deja MENOS resto al restar 50+100 juntas
+    const resid = (f) => { const e = jointFit([f, 2 * f], true); return e === false ? Infinity : e; };
+    let f1 = mainsHz, be = Infinity;
+    for (let f = mainsHz - 0.15; f <= mainsHz + 0.15 + 1e-9; f += 0.002) { const e = resid(f); if (e < be) { be = e; f1 = f; } }
+    for (let step = 0.0005; step >= 0.00002; step /= 4) {
+      const c = f1;
+      for (let j = -4; j <= 4; j++) { const f = c + j * step; const e = resid(f); if (e < be) { be = e; f1 = f; } }
+    }
+    const lines = [f1, 2 * f1];
+    if (!jointFit(lines)) jointFit([2 * f1]);
+    // 150 y 200 Hz solo si están de verdad y se pueden separar de las otras
+    for (const k of [3, 4]) {
+      let rms = 0, p = 0;
+      for (const A of ax) { for (let i = 0; i < n; i++) rms += A[i] * A[i]; p += linePow(A, k * f1); }
+      const amp = 2 * Math.sqrt(p / 3) / n, floor = 2 * Math.sqrt(rms / (3 * n)) / Math.sqrt(n);
+      if (amp > 6 * floor && jointFit([...lines, k * f1])) lines.push(k * f1);
     }
     const frames = [];
     for (let i = 0; i < n; i++) frames.push(Float32Array.of(ax[0][i], ax[1][i], ax[2][i]));
@@ -745,10 +815,17 @@ details p{margin:8px 0}
     const sp = spectrum(prep, gLo, df, nF);
     const mains = opt.mainsHz || 50;
     const tolE = Math.max(0.35, 1.2 / T), tolD = Math.max(0.5, 2 / T);
+    // el ritmo "de grilla" solo vale si las lecturas son de verdad regulares (con huecos)
+    const fsSet = [fs]; if (tm.fsBase > 0 && !tm.irregular && tm.jitter < 0.08 * tm.period && Math.abs(tm.fsBase - fs) > 0.3) fsSet.push(tm.fsBase);
     const banned = (f) => {
       const a = aliasOf(f, fs);
       if (a < tolD) return true;                                   // deriva / casi congelado
-      for (const k of [1, 2]) if (Math.abs(a - aliasOf(k * mains, fs)) < tolE) return true; // red eléctrica
+      // red eléctrica: con el ritmo promedio y con el ritmo real de las lecturas
+      // (si se pierden lecturas, el promedio baja pero el alias sigue el ritmo real)
+      for (const fr of fsSet) {
+        const af = aliasOf(f, fr);
+        for (const k of [1, 2]) if (Math.abs(af - aliasOf(k * mains, fr)) < tolE) return true;
+      }
       return false;
     };
     // ruido de referencia: espectro aparente completo (0..fs/2)
@@ -848,109 +925,154 @@ details p{margin:8px 0}
   // Devuelve la frecuencia aparente CON SIGNO (positivo = horario en la imagen).
   function polarMeasure(frames, times, opt) {
     opt = opt || {};
-    const n = frames.length, NA = opt.NA, NR = opt.NR, N = Math.max(1, opt.N || 1), M = NR * NA;
+    const n = frames.length, NA = opt.NA, NR = opt.NR;
     if (n < 20) return { ok: false, reason: 'pocos cuadros' };
     const tm = idealizeTimes(times);
     if (!tm) return { ok: false, reason: 'tiempos inválidos' };
-    const t = opt.trustTimes ? times : tm.t;
+    const t = opt.trustTimes ? Float64Array.from(times) : tm.t;
     const per = tm.period;
-    // 0) El temblor de la mano DESPLAZA la imagen. En un anillo alrededor de algo
-    //    redondo, un desplazamiento solo aparece como el primer armónico angular
-    //    (un lado más claro, el otro más oscuro). Se lo quita de cada anillo.
-    const cosA = new Float64Array(NA), sinA = new Float64Array(NA);
-    for (let a = 0; a < NA; a++) { cosA[a] = Math.cos(TAU * a / NA); sinA[a] = Math.sin(TAU * a / NA); }
-    const F = frames.map(f => {
-      const d = Float32Array.from(f);
-      for (let r = 0; r < NR; r++) {
-        let c1 = 0, s1 = 0;
-        for (let a = 0; a < NA; a++) { c1 += d[r * NA + a] * cosA[a]; s1 += d[r * NA + a] * sinA[a]; }
-        c1 *= 2 / NA; s1 *= 2 / NA;
-        for (let a = 0; a < NA; a++) d[r * NA + a] -= c1 * cosA[a] + s1 * sinA[a];
-      }
-      return d;
-    });
-    // 1) quitar lo que NO gira: el promedio de toda la ventana (carcasa, sombras, el
-    //    borde del eje si el toque no fue justo en el centro, etc.)
-    const mean = new Float64Array(M);
-    for (const f of F) for (let m = 0; m < M; m++) mean[m] += f[m] / n;
-    const D = F.map(f => { const d = new Float32Array(M); for (let m = 0; m < M; m++) d[m] = f[m] - mean[m]; return d; });
-    // 2) pesar los anillos que tienen detalle que se mueve; los lisos no cuentan
-    const Er = new Float64Array(NR);
-    for (const d of D) for (let r = 0; r < NR; r++) for (let a = 0; a < NA; a++) Er[r] += d[r * NA + a] ** 2;
-    const Emax = Math.max(...Er);
-    if (!(Emax > 0)) return { ok: false, reason: 'sin detalle' };
-    const wr = Array.from(Er, e => e >= 0.15 * Emax ? 1 / Math.sqrt(e / (n * NA)) : 0);
-    for (const d of D) for (let r = 0; r < NR; r++) for (let a = 0; a < NA; a++) d[r * NA + a] *= wr[r];
-    const rings = wr.map((w, r) => w > 0 ? r : -1).filter(r => r >= 0);
-    const S = Math.floor(NA / (2 * N));               // medio período del patrón
-    const cyc = [], qs = [], dts = [];
-    let pairs = 0;
-    const cs = new Float64Array(2 * S + 1);
-    for (let i = 1; i < n; i++) {
-      const dt = t[i] - t[i - 1];
-      if (Math.round(dt / per) !== 1) continue;      // cuadro perdido: ese par no sirve
-      pairs++;
-      const A = D[i], B = D[i - 1];
-      let ea = 0, eb = 0;
-      for (const r of rings) for (let a = 0; a < NA; a++) { ea += A[r * NA + a] ** 2; eb += B[r * NA + a] ** 2; }
-      if (!(ea > 0 && eb > 0)) continue;
-      for (let si = -S; si <= S; si++) {
-        let acc = 0;
-        for (const r of rings) {
-          const ro = r * NA;
-          for (let a = 0; a < NA; a++) { let b = a - si; if (b < 0) b += NA; else if (b >= NA) b -= NA; acc += A[ro + a] * B[ro + b]; }
-        }
-        cs[si + S] = acc;
-      }
-      let bi = 0;
-      for (let k = 1; k < cs.length; k++) if (cs[k] > cs[bi]) bi = k;
-      let sh = bi - S;
-      if (bi > 0 && bi < cs.length - 1) {
-        const y0 = cs[bi - 1], y1 = cs[bi], y2 = cs[bi + 1], d = y0 - 2 * y1 + y2;
-        if (d < 0) sh += Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / d));
-      }
-      const q = cs[bi] / Math.sqrt(ea * eb);
-      if (q < 0.3) continue;
-      cyc.push(sh * N / NA);                           // ciclos del patrón por cuadro (-0.5..0.5)
-      qs.push(q); dts.push(dt);
+    // 0) Cada anillo se descompone en armónicos angulares (cuántas veces se repite el
+    //    dibujo en una vuelta). Se conservan del 2 al MMAX:
+    //    - el 0 es el brillo medio (cambia con la luz),
+    //    - el 1 es lo que produce el TEMBLOR de la mano (desplazar algo redondo hace un
+    //      lado más claro y el otro más oscuro),
+    //    - los muy altos son detalle fino: alambres de la rejilla, textura, ruido.
+    //    Todo lo que sigue (comparar fotos, alinearlas) se hace sobre estos números:
+    //    girar el dibujo un ángulo θ multiplica el armónico m por e^(−i·m·θ).
+    const MMAX = Math.min(24, Math.floor(NA / 4)), MM = MMAX + 1;
+    const cosT = [], sinT = [];
+    for (let m = 0; m <= MMAX; m++) {
+      const c = new Float64Array(NA), sn = new Float64Array(NA);
+      for (let a = 0; a < NA; a++) { c[a] = Math.cos(TAU * m * a / NA); sn[a] = Math.sin(TAU * m * a / NA); }
+      cosT.push(c); sinT.push(sn);
     }
-    if (pairs < 10 || cyc.length < 0.6 * pairs) return { ok: false, reason: 'no se puede seguir el giro', q: qs.length ? median(qs) : 0, validFrac: pairs ? cyc.length / pairs : 0 };
-    // media circular (el valor vive en un círculo: +0.49 y -0.49 están cerca)
-    let sc = 0, ss = 0;
-    for (const c of cyc) { sc += Math.cos(TAU * c); ss += Math.sin(TAU * c); }
-    const cm = Math.atan2(ss, sc) / TAU;
-    const dev = cyc.map(c => { let d = c - cm; d -= Math.round(d); return d; });
-    const ad = dev.map(Math.abs).sort((a, b) => a - b);
-    const lim = Math.max(0.02, 3 * ad[Math.floor(ad.length / 2)] * 1.4826);
-    let sd = 0, sd2 = 0, sdt = 0, kept = 0;
-    for (let i = 0; i < dev.length; i++) if (Math.abs(dev[i]) <= lim) { sd += dev[i]; sd2 += dev[i] * dev[i]; sdt += dts[i]; kept++; }
-    if (kept < 8) return { ok: false, reason: 'seguimiento inestable' };
-    const cBar = cm + sd / kept, dtBar = sdt / kept;
-    const sdev = Math.sqrt(Math.max(0, sd2 / kept - (sd / kept) * (sd / kept)));
-    let fa = cBar / dtBar;                             // pulsos/s aparentes, con signo
-    // error: los errores de pares vecinos están correlacionados (temblor) → margen ×3
-    let sigma = 3 * sdev / Math.sqrt(kept) / dtBar;
-    // 3) Ajuste global: "des-rotar" todas las fotos con una velocidad de prueba y ver con
-    //    cuál quedan todas alineadas (como girar la perilla del estroboscopio hasta que
-    //    la imagen se congela, pero usando toda la ventana). Mucho más preciso.
-    let coherence = 0;
+    const ZR = [], ZI = [];   // z = cr − i·ci  (dibujo = Re(z·e^(i·m·a)))
+    for (let i = 0; i < n; i++) {
+      const f = frames[i], zr = new Float64Array(NR * MM), zi = new Float64Array(NR * MM);
+      for (let r = 0; r < NR; r++) for (let m = 2; m <= MMAX; m++) {
+        let cr = 0, ci = 0;
+        const ct = cosT[m], st = sinT[m];
+        for (let a = 0; a < NA; a++) { const v = f[r * NA + a]; cr += v * ct[a]; ci += v * st[a]; }
+        zr[r * MM + m] = cr * 2 / NA; zi[r * MM + m] = -ci * 2 / NA;
+      }
+      ZR.push(zr); ZI.push(zi);
+    }
+    // 1) quitar lo que NO gira (promedio de la ventana: rejilla, logo fijo, carcasa…)
     {
-      const t0 = t[0], Ttot = t[n - 1] - t0, P = NA / N;
+      const mr = new Float64Array(NR * MM), mi = new Float64Array(NR * MM);
+      for (let i = 0; i < n; i++) for (let k = 0; k < mr.length; k++) { mr[k] += ZR[i][k] / n; mi[k] += ZI[i][k] / n; }
+      for (let i = 0; i < n; i++) for (let k = 0; k < mr.length; k++) { ZR[i][k] -= mr[k]; ZI[i][k] -= mi[k]; }
+    }
+    // 2) energía por armónico de lo que se mueve
+    const Pm = new Float64Array(MM);
+    for (let i = 0; i < n; i++) for (let r = 0; r < NR; r++) for (let m = 2; m <= MMAX; m++) {
+      const k = r * MM + m; Pm[m] += ZR[i][k] ** 2 + ZI[i][k] ** 2;
+    }
+    let Ptot = 0; for (let m = 2; m <= MMAX; m++) Ptot += Pm[m];
+    if (!(Ptot > 0)) return { ok: false, reason: 'sin detalle' };
+    if (opt.debugPm) opt.debugPm.push(Array.from(Pm).map(v => +(v / Ptot).toFixed(3)));
+
+    // --- seguimiento suponiendo que lo que gira tiene N piezas iguales ---
+    const t0 = t[0], Ttot = t[n - 1] - t0;
+    const cache = {};
+    const track = (N, lookHidden) => {
+      if (cache[N] && !lookHidden) return cache[N];
+      const ms = []; for (let m = 2; m <= MMAX; m++) if (m % N === 0) ms.push(m);
+      if (!ms.length) return { ok: false, reason: 'sin detalle', N };
+      // anillos con detalle que se mueve (cada uno pesa lo mismo; los lisos no cuentan)
+      const Er = new Float64Array(NR);
+      for (let i = 0; i < n; i++) for (let r = 0; r < NR; r++) for (const m of ms) { const k = r * MM + m; Er[r] += ZR[i][k] ** 2 + ZI[i][k] ** 2; }
+      const Emax = Math.max(...Er);
+      if (!(Emax > 0)) return { ok: false, reason: 'sin detalle', N };
+      const w2 = Array.from(Er, e => e >= 0.15 * Emax ? n / e : 0);
+      const rings = [];
+      for (let r = 0; r < NR; r++) if (w2[r] > 0) rings.push(r);
+      const Ei = new Float64Array(n);
+      for (let i = 0; i < n; i++) { let e = 0; for (const r of rings) for (const m of ms) { const k = r * MM + m; e += w2[r] * (ZR[i][k] ** 2 + ZI[i][k] ** 2); } Ei[i] = e; }
+      // correlación entre fotos seguidas para giros de −medio patrón a +medio patrón
+      const S = Math.floor(NA / (2 * N)), J = 2 * S + 1;
+      const cj = new Float64Array(J * ms.length), sj = new Float64Array(J * ms.length);
+      for (let j = 0; j < J; j++) for (let q = 0; q < ms.length; q++) { const ph = TAU * ms[q] * (j - S) / NA; cj[j * ms.length + q] = Math.cos(ph); sj[j * ms.length + q] = Math.sin(ph); }
+      const Xr = new Float64Array(ms.length), Xi = new Float64Array(ms.length), cs = new Float64Array(J);
+      const cyc = [], qs = [], dts = [];
+      let pairs = 0, secPairs = 0;
+      const kVotes = {};
+      for (let i = 1; i < n; i++) {
+        const dt = t[i] - t[i - 1];
+        if (Math.abs(dt / per - 1) > 0.12) continue;     // cuadro perdido o ritmo distinto: ese par no sirve
+        pairs++;
+        if (!(Ei[i] > 0 && Ei[i - 1] > 0)) continue;
+        Xr.fill(0); Xi.fill(0);
+        for (const r of rings) for (let q = 0; q < ms.length; q++) {
+          const k = r * MM + ms[q], ar = ZR[i][k], ai = ZI[i][k], br = ZR[i - 1][k], bi = ZI[i - 1][k];
+          Xr[q] += w2[r] * (ar * br + ai * bi); Xi[q] += w2[r] * (ai * br - ar * bi);
+        }
+        for (let j = 0; j < J; j++) { let acc = 0; const o = j * ms.length; for (let q = 0; q < ms.length; q++) acc += Xr[q] * cj[o + q] - Xi[q] * sj[o + q]; cs[j] = acc; }
+        let bi = 0;
+        for (let k = 1; k < J; k++) if (cs[k] > cs[bi]) bi = k;
+        let sh = bi - S;
+        if (bi > 0 && bi < J - 1) {
+          const y0 = cs[bi - 1], y1 = cs[bi], y2 = cs[bi + 1], d = y0 - 2 * y1 + y2;
+          if (d < 0) sh += Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / d));
+        }
+        const q = cs[bi] / Math.sqrt(Ei[i] * Ei[i - 1]);
+        // ¿otra coincidencia casi igual de buena en otro ángulo? → piezas iguales no detectadas
+        if (lookHidden && cs[bi] > 0) {
+          let bj = -1;
+          for (let k = 1; k < J - 1; k++) {
+            let d = Math.abs(k - bi); d = Math.min(d, NA - d);
+            if (d < NA / 24 || !(cs[k] >= cs[k - 1] && cs[k] >= cs[k + 1])) continue;
+            if (bj < 0 || cs[k] > cs[bj]) bj = k;
+          }
+          if (bj >= 0 && cs[bj] >= 0.7 * cs[bi]) {
+            secPairs++;
+            let d = Math.abs(bj - bi); d = Math.min(d, NA - d);
+            const kk = Math.round(NA / d);
+            if (kk >= 2 && kk <= 12) kVotes[kk] = (kVotes[kk] || 0) + 1;
+          }
+        }
+        if (q < 0.3) continue;
+        cyc.push(sh * N / NA);                           // ciclos del patrón por cuadro (−0,5..0,5)
+        qs.push(q); dts.push(dt);
+      }
+      if (lookHidden && pairs >= 10 && secPairs >= 0.35 * pairs) {
+        const ks = Object.keys(kVotes).map(Number).sort((a, b) => kVotes[b] - kVotes[a]);
+        const k = ks.length && kVotes[ks[0]] >= 0.5 * secPairs ? ks[0] : 0;
+        return { ok: false, reason: k ? 'simetría oculta' : 'simetría dudosa', hiddenN: k, N };
+      }
+      if (pairs < 10 || cyc.length < 0.6 * pairs) return (cache[N] = { ok: false, reason: 'no se puede seguir el giro', q: qs.length ? median(qs) : 0, validFrac: pairs ? cyc.length / pairs : 0, N, coherence: 0 });
+      // media circular (+0,49 y −0,49 ciclos están cerca)
+      let sc = 0, ss = 0;
+      for (const c of cyc) { sc += Math.cos(TAU * c); ss += Math.sin(TAU * c); }
+      const cm = Math.atan2(ss, sc) / TAU;
+      const dev = cyc.map(c => { let d = c - cm; d -= Math.round(d); return d; });
+      const ad = dev.map(Math.abs).sort((a, b) => a - b);
+      const lim = Math.max(0.02, 3 * ad[Math.floor(ad.length / 2)] * 1.4826);
+      let sd = 0, sd2 = 0, sdt = 0, kept = 0;
+      for (let i = 0; i < dev.length; i++) if (Math.abs(dev[i]) <= lim) { sd += dev[i]; sd2 += dev[i] * dev[i]; sdt += dts[i]; kept++; }
+      if (kept < 8) return (cache[N] = { ok: false, reason: 'seguimiento inestable', N, coherence: 0 });
+      const cBar = cm + sd / kept, dtBar = sdt / kept;
+      const sdev = Math.sqrt(Math.max(0, sd2 / kept - (sd / kept) * (sd / kept)));
+      let fa = cBar / dtBar;                             // ciclos del patrón por segundo, con signo
+      let sigma = 3 * sdev / Math.sqrt(kept) / dtBar;
+      // 3) Ajuste global: «des-rotar» todas las fotos con una velocidad de prueba y ver con
+      //    cuál quedan todas alineadas (como girar la perilla del estroboscopio hasta que
+      //    la imagen se congela, pero usando toda la ventana)
+      const ar = new Float64Array(NR * ms.length), ai = new Float64Array(NR * ms.length);
       const coh = (f, i0, i1) => {
-        const acc = new Float64Array(M);
+        ar.fill(0); ai.fill(0);
         for (let i = i0; i < i1; i++) {
-          let sh = f * (t[i] - t0) * P; sh -= Math.floor(sh / NA) * NA;   // bins
-          const k0 = Math.floor(sh), fr = sh - k0, d = D[i];
-          for (const r of rings) {
-            const ro = r * NA;
-            for (let a = 0; a < NA; a++) {
-              let b0 = a + k0; if (b0 >= NA) b0 -= NA;
-              let b1 = b0 + 1; if (b1 >= NA) b1 -= NA;
-              acc[ro + a] += d[ro + b0] * (1 - fr) + d[ro + b1] * fr;
+          const th = TAU * (f / N) * (t[i] - t0);
+          for (let q = 0; q < ms.length; q++) {
+            const c = Math.cos(ms[q] * th), sn = Math.sin(ms[q] * th);
+            for (const r of rings) {
+              const k = r * MM + ms[q], zr = ZR[i][k], zi = ZI[i][k], o = r * ms.length + q;
+              ar[o] += zr * c - zi * sn; ai[o] += zr * sn + zi * c;
             }
           }
         }
-        let e = 0; for (const r of rings) for (let a = 0; a < NA; a++) e += acc[r * NA + a] ** 2;
+        let e = 0;
+        for (const r of rings) for (let q = 0; q < ms.length; q++) { const o = r * ms.length + q; e += w2[r] * (ar[o] ** 2 + ai[o] ** 2); }
         return e;
       };
       const refine = (f0, span, i0, i1, steps) => {
@@ -966,20 +1088,82 @@ details p{margin:8px 0}
       };
       const span = Math.max(3 * sigma, 0.3);
       const full = refine(fa, span, 0, n, 60);
-      let et = 0; for (const d of D) for (const r of rings) for (let a = 0; a < NA; a++) et += d[r * NA + a] ** 2;
-      coherence = et > 0 ? full.e / (n * et) : 0;
+      let et = 0; for (let i = 0; i < n; i++) et += Ei[i];
+      const coherence = et > 0 ? full.e / (n * et) : 0;
       if (Math.abs(full.f - fa) <= span) {
-        // incertidumbre medida con los datos: cada mitad de la ventana por separado
-        const h1 = refine(full.f, Math.max(0.6 / Ttot, 0.05), 0, n >> 1, 30);
-        const h2 = refine(full.f, Math.max(0.6 / Ttot, 0.05), n >> 1, n, 30);
+        // incertidumbre medida con los datos: cuatro cuartos de la ventana por separado
+        const sub = [];
+        for (let qq = 0; qq < 4; qq++) {
+          const i0 = Math.floor(qq * n / 4), i1 = Math.floor((qq + 1) * n / 4);
+          if (i1 - i0 >= 6) sub.push(refine(full.f, Math.max(1.2 / Ttot, 0.1), i0, i1, 30).f);
+        }
         fa = full.f;
-        sigma = Math.max(0.05 / Ttot, Math.abs(h1.f - h2.f) / 2);
+        let sq = 0;
+        if (sub.length >= 2) { const mu = sub.reduce((x, y) => x + y, 0) / sub.length; for (const v of sub) sq += (v - mu) ** 2; sq = Math.sqrt(sq / (sub.length - 1)); }
+        // un cuarto tiene 1/4 del tiempo: su error es ~8 veces el de la ventana entera
+        sigma = Math.max(0.05 / Ttot, sq / 4);
       }
-    }
-    return {
-      ok: true, kind: 'polar', fa, sigma, q: median(qs), validFrac: kept / pairs, fs: 1 / per, T: t[n - 1] - t[0], n,
-      cyclesPerFrame: fa * dtBar, spread: sdev, rings: rings.length, coherence
+      return (cache[N] = {
+        ok: true, kind: 'polar', fa, sigma, q: median(qs), validFrac: kept / pairs, fs: 1 / per, T: Ttot, n,
+        cyclesPerFrame: fa * dtBar, spread: sdev, rings: rings.length, coherence, N
+      });
     };
+
+    // 4) ¿Cuántas piezas iguales tiene lo que gira?
+    //    Suponer MÁS de las que hay es seguro (solo agrega velocidades posibles); suponer
+    //    MENOS da lecturas equivocadas. Regla:
+    //    - simetría clara (3 aspas nítidas, 4 rayos) → esa;
+    //    - ninguna simetría y el seguimiento con 1 pieza es bueno → 1;
+    //    - si hay duda → se siguen las hipótesis 1…6 y se informan TODAS las velocidades
+    //      que permiten (la real queda incluida; Vibración o el dato de chapa eligen).
+    const gcd = (x, y) => y ? gcd(y, x % y) : x, lcm = (x, y) => x / gcd(x, y) * y;
+    const valid = (r) => r && r.ok && r.q >= 0.45 && r.validFrac >= 0.6 && r.coherence >= 0.18;
+    const pack = (hyps, sure, info) => {
+      const ok = hyps.filter(valid);
+      if (!ok.length) {
+        const any = hyps.find(h => h && h.ok) || hyps[0] || { ok: false, reason: 'no se puede seguir el giro' };
+        return Object.assign({}, any, { ok: false, reason: any.ok ? 'seguimiento débil' : (any.reason || 'no se puede seguir el giro'), hyps: [], symSure: sure }, info);
+      }
+      ok.sort((x, y) => y.coherence - x.coherence);
+      return Object.assign({}, ok[0], { hyps: ok, symSure: sure && ok.length === 1 }, info);
+    };
+    if (opt.N > 0) return pack([track(opt.N, false)], true, {});
+    //  a) energía: ¿los armónicos múltiplos de k se destacan sobre sus VECINOS? (comparar
+    //     con los vecinos cancela que los armónicos bajos siempre tengan más energía)
+    const lc = (k) => {
+      let sw = 0, sl = 0;
+      for (let m = Math.max(k, 3); m < MMAX; m += k) {
+        if (!(Pm[m] > 0)) continue;
+        const nb = (Pm[m - 1] + Pm[m + 1]) / 2;
+        sw += Pm[m]; sl += Pm[m] * Math.log(Pm[m] / Math.max(nb, 1e-9 * Ptot));
+      }
+      return sw > 0 ? Math.exp(sl / sw) : 0;
+    };
+    const meanOn = (d, k) => { let p = 0, c = 0; for (let m = Math.max(d, 2); m <= MMAX; m += d) if (m % k) { p += Pm[m]; c++; } return c ? p / c : 0; };
+    const meanK = (k) => { let p = 0, c = 0; for (let m = k; m <= MMAX; m += k) { p += Pm[m]; c++; } return c ? p / c : 0; };
+    const divisorOk = (k) => { for (let d = 2; d < k; d++) if (k % d === 0 && meanOn(d, k) >= 0.5 * meanK(k)) return false; return true; };
+    const R = {};
+    for (let k = 2; k <= 12; k++) R[k] = lc(k);
+    const plaus = Object.keys(R).map(Number).filter(k => R[k] >= 1.6 && divisorOk(k));
+    const info = { plaus, symR: R };
+    // simetría clara: la mayor k con contraste fuerte
+    let kStrong = 0;
+    for (let k = 12; k >= 2; k--) if (R[k] >= 4 && divisorOk(k)) { kStrong = k; break; }
+    if (kStrong) {
+      const r = track(kStrong, false);
+      if (valid(r)) return pack([r], true, info);
+    }
+    // sin ninguna señal de simetría: 1 pieza, si se sigue bien y sin coincidencias repetidas
+    if (!plaus.length) {
+      const r1 = track(1, true);
+      if (r1.reason === 'simetría oculta' || r1.reason === 'simetría dudosa') info.hidden = r1.hiddenN || 0;
+      else if (valid(r1) && r1.coherence >= 0.35) return pack([r1], true, info);
+    }
+    // duda: todas las hipótesis razonables
+    const hyps = [];
+    for (let k = 1; k <= 6; k++) hyps.push(track(k, false));
+    if (kStrong > 6) hyps.push(track(kStrong, false));
+    return pack(hyps, false, info);
   }
 
   // Centro de giro automático: el promedio de muchas fotos de algo que gira son círculos
@@ -1023,6 +1207,14 @@ details p{margin:8px 0}
   function polarFromImages(imgs, size, times, opt) {
     opt = opt || {};
     const NR = opt.NR || 8, NA = opt.NA || 180, r0 = opt.r0 || 0.06, r1 = opt.r1 || 0.46;
+    // solo el tramo con ritmo de fotos constante
+    {
+      const seg = steadySegment(times);
+      if (seg.i1 - seg.i0 + 1 < imgs.length) {
+        if (seg.i1 - seg.i0 + 1 < 20 || seg.len < 2) return { ok: false, reason: 'fps inestables' };
+        imgs = imgs.slice(seg.i0, seg.i1 + 1); times = Array.prototype.slice.call(times, seg.i0, seg.i1 + 1);
+      }
+    }
     const n = imgs.length;
     if (n < 20) return { ok: false, reason: 'pocos cuadros' };
     const meanImg = new Float32Array(size * size);
@@ -1031,52 +1223,66 @@ details p{margin:8px 0}
     const centers = [{ x: c0, y: c0, auto: false }];
     const fc = findCenter(meanImg, size, r0, r1);
     if (Math.hypot(fc.x - c0, fc.y - c0) > 1 && fc.gain < 0.8) centers.push({ x: fc.x, y: fc.y, auto: true });
+    const polar = centers.map(c => imgs.map(im => samplePolar(im, makePolarLUTAt(size, c.x, c.y, NR, NA, r0, r1))));
+    // 1) cuántas piezas iguales (aspas/rayos): se decide primero, con el centro que mejor
+    //    muestra la simetría, y después se usa la MISMA N para comparar los centros
+    //    (una medición con N=1 y otra con N=3 no son comparables)
     let best = null;
-    for (const c of centers) {
-      const lut = makePolarLUTAt(size, c.x, c.y, NR, NA, r0, r1);
-      const frames = imgs.map(im => samplePolar(im, lut));
-      const m = polarMeasure(frames, times, { NA, NR, N: opt.N, trustTimes: opt.trustTimes });
+    centers.forEach((c, i) => {
+      const m = polarMeasure(polar[i], times, { NA, NR, N: opt.N || 0, trustTimes: opt.trustTimes });
       m.center = { x: c.x / size, y: c.y / size, auto: c.auto };
       if (!best || (m.ok && (!best.ok || m.coherence > best.coherence))) best = m;
-    }
+    });
     return best;
   }
 
   // Velocidades reales compatibles con lo que se vio en una o varias mediciones.
   // f = |fa + k·fs| (k entero). dir: +1 horario, -1 antihorario, 0 desconocido.
   function solvePolar(meas, lo, hi, dir) {
-    // cerca de media vuelta del patrón entre fotos no se sabe hacia dónde giró: no sirve
-    const good = meas.filter(m => m && m.ok && m.q >= 0.45 && m.validFrac >= 0.6 && (m.coherence == null || m.coherence >= 0.12) && Math.abs(m.cyclesPerFrame) <= 0.42);
+    // cada medición puede traer varias hipótesis de cantidad de piezas (N): vale la unión
+    const expand = (m) => (m.hyps && m.hyps.length ? m.hyps : [m]);
+    const good = meas.filter(m => m && m.ok).map(m => ({ m, hs: expand(m).filter(h => h.ok && h.q >= 0.45 && h.validFrac >= 0.6 && (h.coherence == null || h.coherence >= 0.18)) })).filter(x => x.hs.length);
     if (!good.length) return { ok: false, reason: 'sin seguimiento' };
-    // casi congelado: el patrón casi no se mueve entre fotos
-    const moving = good.filter(m => Math.abs(m.fa) >= 0.06 && Math.abs(m.cyclesPerFrame) >= 0.004);
-    if (!moving.length) return { ok: false, reason: 'quieto', fa: good[0].fa };
-    good.sort((a, b) => a.sigma - b.sigma);
-    const cands = (m) => {
-      const out = [], tol = Math.max(0.01, 4 * m.sigma);
-      const kMin = Math.floor((-hi - Math.abs(m.fa)) / m.fs) - 1, kMax = Math.ceil((hi + Math.abs(m.fa)) / m.fs) + 1;
-      for (let k = kMin; k <= kMax; k++) {
-        const w = m.fa + k * m.fs, f = Math.abs(w), d = Math.sign(w);
+    // casi congelado: el patrón casi no se mueve entre fotos (en ninguna hipótesis)
+    for (const g of good) g.hs = g.hs.filter(h => Math.abs(h.fa) >= 0.06 && Math.abs(h.cyclesPerFrame) >= 0.004);
+    const moving = good.filter(g => g.hs.length);
+    if (!moving.length) return { ok: false, reason: 'quieto', fa: good[0].m.fa };
+    // lo, hi: velocidad de giro (vueltas/s). La cámara ve el patrón, que se repite N
+    // veces por vuelta: N·giro = |fa + k·fs|.  Cerca de medio patrón por foto no se sabe
+    // el sentido: esa hipótesis aporta las dos posibilidades (sin signo).
+    const candsOf = (h) => {
+      const Nm = h.N || 1, out = [], nearNyq = Math.abs(h.cyclesPerFrame) > 0.42;
+      const tol = Math.max(nearNyq ? 0.1 : 0.01, 4 * h.sigma) / Nm;
+      const kMax = Math.ceil((hi * Nm + Math.abs(h.fa)) / h.fs) + 1;
+      for (const sg of nearNyq ? [1, -1] : [1]) for (let k = -kMax; k <= kMax; k++) {
+        const w = sg * h.fa + k * h.fs, f = Math.abs(w) / Nm, d = nearNyq ? 0 : Math.sign(w);
         if (dir && d && d !== dir) continue;
-        if (f >= lo - tol && f <= hi + tol && f > 0) out.push({ f, d, tol: tol + Math.abs(k) * m.fs * 2e-4 });
+        if (f >= lo - tol && f <= hi + tol && f > 0) out.push({ f, d, tol: tol + Math.abs(k) * h.fs * 2e-4 / Nm, N: Nm });
       }
       return out;
     };
-    let base = cands(moving[0]);
-    for (const m of moving.slice(1)) {
-      const cm = cands(m);
-      base = base.filter(c => cm.some(x => Math.abs(x.f - c.f) < c.tol + x.tol && x.d === c.d))
-        .map(c => { const x = cm.find(x => Math.abs(x.f - c.f) < c.tol + x.tol && x.d === c.d); return { f: (c.f / c.tol ** 2 + x.f / x.tol ** 2) / (1 / c.tol ** 2 + 1 / x.tol ** 2), d: c.d, tol: Math.min(c.tol, x.tol) }; });
+    const candsM = (g) => [].concat(...g.hs.map(candsOf));
+    moving.sort((x, y) => Math.min(...x.hs.map(h => h.sigma)) - Math.min(...y.hs.map(h => h.sigma)));
+    const dirOk = (a, b) => !a.d || !b.d || a.d === b.d;
+    let base = candsM(moving[0]);
+    for (const g of moving.slice(1)) {
+      const cm = candsM(g);
+      base = base.filter(c => cm.some(x => Math.abs(x.f - c.f) < c.tol + x.tol && dirOk(x, c)))
+        .map(c => { const x = cm.find(x => Math.abs(x.f - c.f) < c.tol + x.tol && dirOk(x, c)); return { f: (c.f / c.tol ** 2 + x.f / x.tol ** 2) / (1 / c.tol ** 2 + 1 / x.tol ** 2), d: c.d || x.d, tol: Math.min(c.tol, x.tol), N: c.N }; });
     }
     base = base.filter(c => c.f >= lo && c.f <= hi);
-    // juntar repetidos
-    base.sort((a, b) => a.f - b.f);
+    // juntar repetidos (la misma velocidad puede salir de varias hipótesis)
+    base.sort((x, y) => x.f - y.f);
     const uniq = [];
-    for (const c of base) { if (uniq.some(u => u.d === c.d && Math.abs(u.f - c.f) < u.tol + c.tol)) continue; uniq.push(c); }
+    for (const c of base) {
+      const u = uniq.find(u => Math.abs(u.f - c.f) < u.tol + c.tol && dirOk(u, c));
+      if (u) { if (!u.d) u.d = c.d; continue; }
+      uniq.push(Object.assign({}, c));
+    }
     if (!uniq.length) return { ok: false, reason: 'sin pico en el rango' };
     return {
-      ok: true, kind: 'polar', f: uniq[0].f, unc: uniq[0].tol / 4, ambiguous: uniq.length > 1, candidates: uniq.slice(0, 6).map(c => c.f),
-      dirs: uniq.slice(0, 6).map(c => c.d), nRates: distinctRates(moving).length, nUsed: moving.length
+      ok: true, kind: 'polar', f: uniq[0].f, unc: uniq[0].tol / 4, ambiguous: uniq.length > 1, candidates: uniq.map(c => c.f),
+      dirs: uniq.map(c => c.d), nRates: distinctRates(moving.map(g => g.hs[0])).length, nUsed: moving.length
     };
   }
 
@@ -1108,6 +1314,7 @@ details p{margin:8px 0}
   }
   const SPEC_MIN = 0.35;
   function rotCandidates(m, lo, hi) {
+    if (m.subs) return [].concat(...m.subs.map(x => rotCandidates(x, lo, hi)));
     const out = [];
     if (m.kind === 'spec') {
       const c = specTable(m, lo, hi), tol = Math.max(0.05, 0.5 / c.T);
@@ -1143,6 +1350,7 @@ details p{margin:8px 0}
     return Math.abs(P - F) <= Math.max(0.05, 0.5 / c.T) * (c.relax || 1) ? P : null;
   }
   function matches(m, f, lo, hi) {
+    if (m.subs) { for (const x of m.subs) { const r = matches(x, f, lo, hi); if (r) return r; } return null; }
     if (m.kind === 'spec') {
       const c = specTable(m, lo, hi), tol = Math.max(0.05, 0.5 / c.T);
       let P = specPeakAt(c, f);
@@ -1161,7 +1369,7 @@ details p{margin:8px 0}
   }
   function combineCore(meas, lo, hi, allow, relax) {
     for (const m of meas) if (m && m.kind === 'spec') { specTable(m, lo, hi).relax = relax; }
-    const ms = meas.filter(m => m && ((m.kind === 'spec' && m.model) || (m.fs > 0 && isFinite(m.a))));
+    const ms = meas.filter(m => m && (m.subs || (m.kind === 'spec' && m.model) || (m.fs > 0 && isFinite(m.a))));
     if (ms.length < 1) return { ok: false };
     const sets = ms.map(m => rotCandidates(m, lo, hi).filter(c => !allow || allow(c.f)));
     let bi = -1;
@@ -1260,7 +1468,7 @@ details p{margin:8px 0}
     return { ok: true, f: r.f, snr: Q[pj] / med, Q, jLo, jHi };
   }
 
-  const api = { combineSets, rotCandidates, mainsMotorAllowed, polarFromImages, findCenter, makePolarLUTAt, makePolarLUT, samplePolar, polarMeasure, solvePolar, MIN_APPARENT, vibAnalyze, aliasOf, looksLikeFlicker, harmonicEnergy, refineFreq, pdmEval, pdmOptimize, pdmScore, idealizeTimes, prepare, spectrum, measureWindow, solveMulti, distinctRates, fft, powerSpectrum, audioPeak, median };
+  const api = { basePeriod, steadySegment, combineSets, rotCandidates, mainsMotorAllowed, polarFromImages, findCenter, makePolarLUTAt, makePolarLUT, samplePolar, polarMeasure, solvePolar, MIN_APPARENT, vibAnalyze, aliasOf, looksLikeFlicker, harmonicEnergy, refineFreq, pdmEval, pdmOptimize, pdmScore, idealizeTimes, prepare, spectrum, measureWindow, solveMulti, distinctRates, fft, powerSpectrum, audioPeak, median };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPMEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1287,7 +1495,7 @@ if (![0, 1, -1].includes(S.dir)) S.dir = 0;
 
 const fmt = (x, d = 0) => x.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
 // en Vibración se mide el desbalance: un pulso por vuelta
-const curMarks = () => S.mode === 'vib' ? 1 : S.marks;
+const curMarks = () => S.mode === 'mic' ? S.marks : 1;
 const toRpm = (f) => f * 60 / curMarks();
 // banda de búsqueda en Hz (de pulsos). Con RPM aproximadas: solo alrededor de ese valor.
 function bandHz(minHz) {
@@ -1315,7 +1523,8 @@ const workerSrc = $('engine').textContent + `
       } else if (d.type === 'polar') {
         const imgs = []; for (let i = 0; i < d.n; i++) imgs.push(d.buf.subarray(i * d.S2, (i + 1) * d.S2));
         const m = E.polarFromImages(imgs, d.size, d.times, d.opt || {});
-        out = { ok:m.ok, reason:m.reason, fa:m.fa, sigma:m.sigma, q:m.q, validFrac:m.validFrac, fs:m.fs, T:m.T, n:m.n, coherence:m.coherence, cyclesPerFrame:m.cyclesPerFrame, center:m.center };
+        const slimH = (h) => ({ ok:h.ok, fa:h.fa, sigma:h.sigma, q:h.q, validFrac:h.validFrac, fs:h.fs, coherence:h.coherence, cyclesPerFrame:h.cyclesPerFrame, N:h.N });
+        out = { ok:m.ok, reason:m.reason, fa:m.fa, sigma:m.sigma, q:m.q, validFrac:m.validFrac, fs:m.fs, T:m.T, n:m.n, coherence:m.coherence, cyclesPerFrame:m.cyclesPerFrame, center:m.center, N:m.N, symSure:m.symSure, hyps:(m.hyps||[]).map(slimH) };
       } else if (d.type === 'solve') {
         const ms = d.keys.map(k => store.get(k)).filter(Boolean);
         const r = E.solveMulti(ms, d.fLo, d.fHi, d.flickerHz);
@@ -1330,7 +1539,11 @@ const pending = new Map();
 try {
   worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
   worker.onmessage = (ev) => { const p = pending.get(ev.data.id); if (p) { pending.delete(ev.data.id); p(ev.data.out); } };
-  worker.onerror = () => { worker = null; };
+  worker.onerror = () => {
+    worker = null;   // de acá en más se calcula en el hilo principal
+    for (const [, res] of pending) res({ ok: false, reason: 'error de cálculo' });
+    pending.clear();
+  };
 } catch (e) { worker = null; }
 const localStore = new Map();
 function job(msg, transfer) {
@@ -1355,6 +1568,9 @@ function job(msg, transfer) {
 
 // ---------- Estado de medición ----------
 let running = false, wakeLock = null;
+let runGen = 0; // cada Detener/cambio de modo invalida los arranques en curso
+const CANCEL = Object.assign(new Error('cancelado'), { name: 'Cancelado' });
+const alive = (g) => g === runGen && running;
 const DBG = [];
 let shown = null;            // { rpm, final }
 let history = [];            // lecturas finales recientes (para «Estable»)
@@ -1365,6 +1581,7 @@ function resetReadout() {
   ui.rpm.textContent = '----'; ui.rpm.classList.add('dim');
   ui.hz.textContent = '—'; ui.fps.textContent = '—'; ui.sig.textContent = '—';
   ui.cands.innerHTML = ''; ui.prog.style.width = '0%'; history = []; shown = null; lastSpec = null; drawSpec();
+  $('hold').disabled = true;
 }
 
 function showReading(f, opts) {
@@ -1378,7 +1595,11 @@ function showReading(f, opts) {
   if (opts.final) {
     history.push(rpm); if (history.length > 4) history.shift();
     const lo = Math.min(...history), hi = Math.max(...history);
-    if (history.length >= 2 && (hi - lo) / hi < 0.005) setStatus('Estable ✓  (variación ' + fmt((hi - lo) / 2, rpm < 100 ? 1 : 0) + ' RPM)', 'ok');
+    if (history.length >= 2 && (hi - lo) / hi < 0.005) {
+      setStatus('Estable ✓  (variación ' + fmt((hi - lo) / 2, rpm < 100 ? 1 : 0) + ' RPM)', 'ok');
+      // con 3 lecturas confirmadas que coinciden, la medición está lista: se termina sola
+      if (history.length >= 3 && running) setTimeout(() => finishMeasurement(rpm), 0);
+    }
     else setStatus(opts.msg || 'Lectura confirmada. Esperando otra para ver si está estable…', 'ok');
   } else if (opts.msg) setStatus(opts.msg, 'info');
   $('hold').disabled = false;
@@ -1420,8 +1641,12 @@ function camConstraints(fr) {
   if (fr) c.frameRate = fr; else c.frameRate = { ideal: 30 };
   // cada conjunto «advanced» se aplica si el celular puede; si no, se ignora
   const adv = [];
+  const ex = S.shortExp && CAM.expOK ? Object.assign({ exposureMode: 'manual', exposureTime: CAM.expVal }, CAM.isoVal ? { iso: CAM.isoVal } : {}) : null;
+  // primero todo junto (algunos Chrome solo miran el primer conjunto), después por separado
+  if (CAM.torch && ex) adv.push(Object.assign({ torch: true }, ex));
   if (CAM.torch) adv.push({ torch: true });
-  if (S.shortExp && CAM.expOK) {
+  if (ex) {
+    adv.push({ exposureMode: 'manual', exposureTime: CAM.expVal });
     adv.push({ exposureMode: 'manual' });
     adv.push({ exposureTime: CAM.expVal });
     if (CAM.isoVal) adv.push({ iso: CAM.isoVal });
@@ -1489,13 +1714,15 @@ async function camMaintenance() {
   } finally { CAM.maintBusy = false; }
 }
 
-async function startCam() {
+async function startCam(g) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador no permite usar la cámara.');
   CAM.expOK = false; CAM.torch = false;
   const st = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ facingMode: { ideal: 'environment' } }, camConstraints(null)), audio: false });
+  if (!alive(g)) { st.getTracks().forEach(t => t.stop()); throw CANCEL; }
   CAM.stream = st; CAM.track = st.getVideoTracks()[0];
   video.srcObject = st;
   await video.play().catch(() => {});
+  if (!alive(g)) throw CANCEL;
   const caps = CAM.track.getCapabilities ? CAM.track.getCapabilities() : {};
   CAM.torchCap = !!caps.torch; CAM.caps = caps; CAM.lum = null; CAM.torchFix = []; CAM.torchWarned = false;
   $('torch').disabled = !CAM.torchCap;
@@ -1504,6 +1731,7 @@ async function startCam() {
   // con exposición corta hace falta luz: se prende la linterna (se puede apagar)
   if (S.shortExp && CAM.expOK && CAM.torchCap) CAM.torch = true;
   if ((S.shortExp && CAM.expOK) || CAM.torch) await setRate(null);
+  if (!alive(g)) throw CANCEL;
   $('torch').setAttribute('aria-pressed', String(CAM.torch));
   $('torch').title = CAM.torchCap ? '' : 'Tu celular o navegador no deja controlar la linterna';
   const fr = caps.frameRate || {};
@@ -1513,6 +1741,7 @@ async function startCam() {
   CAM.rates = [null]; CAM.rateIdx = 0; CAM.curRate = null; CAM.failedRates.clear(); CAM.measKeys.clear(); CAM.polar.clear(); CAM.polarCenter = null; CAM.usedPolar = false; CAM.polarSig = null;
   CAM.tsSource = null; CAM.lastT = -1;
   await job({ type: 'reset' });
+  if (!alive(g)) throw CANCEL;
   $('vmsg').style.display = 'none';
   newWindow(0.6);
   if (video.requestVideoFrameCallback) CAM.frameCb = video.requestVideoFrameCallback(onFrame);
@@ -1532,6 +1761,8 @@ function stopCam() {
 }
 
 function newWindow(settle) {
+  CAM.epoch = (CAM.epoch || 0) + 1;     // los resultados de ventanas anteriores ya no valen
+  CAM.winKey = rateKey();
   CAM.frames = []; CAM.imgs = []; CAM.times = [];
   const now = performance.now() / 1000;
   CAM.settleUntil = now + settle;
@@ -1551,8 +1782,8 @@ function onFrame(now, md, fromRaf) {
   // marca de tiempo del cuadro: la de captura si existe (la más exacta)
   if (!CAM.tsSource) CAM.tsSource = (md && md.captureTime > 0) ? 'capture' : (md && md.mediaTime > 0 ? 'media' : 'now');
   let t;
-  if (CAM.tsSource === 'capture' && md && md.captureTime > 0) t = md.captureTime / 1000;
-  else if (CAM.tsSource === 'media' && md && md.mediaTime > 0) t = md.mediaTime;
+  if (CAM.tsSource === 'capture') { if (!(md && md.captureTime > 0)) return; t = md.captureTime / 1000; }
+  else if (CAM.tsSource === 'media') { if (!(md && md.mediaTime > 0)) return; t = md.mediaTime; }
   else t = now / 1000;
   if (t <= CAM.lastT) return;
   CAM.lastT = t;
@@ -1603,7 +1834,7 @@ function onFrame(now, md, fromRaf) {
   // ventana completa → medición que se guarda para combinar
   if (span >= winSec) { finishWindow(); return; }
   // lectura provisoria cada ~1 s
-  if (span >= Math.min(2.5, winSec * 0.7) && nowS - CAM.lastLive > 1) { CAM.lastLive = nowS; liveAnalyze(); }
+  if (!CAM.nSolves && span >= 1) setStatus('Midiendo… ' + Math.max(1, Math.ceil(winSec - span)) + ' s', 'info');
   // sondeo rápido de un fps nuevo: ¿cambió de verdad?
   if (CAM.probing && span >= 1.2) checkProbe();
 }
@@ -1645,120 +1876,70 @@ function rateKey() { const r = CAM.rates[CAM.rateIdx]; return r == null ? 'base'
 
 async function finishWindow() {
   CAM.busy = true;
-  const key = rateKey();
-  // 1) seguimiento de ángulo alrededor del centro tocado (método principal)
-  {
-    const n = CAM.imgs.length, S2 = CAM.imgs[0].length, buf = new Uint8Array(n * S2);
-    for (let i = 0; i < n; i++) buf.set(CAM.imgs[i], i * S2);
-    const pm = await job({ type: 'polar', buf, n, S2, size: work.width, times: Float64Array.from(CAM.times), opt: { N: S.marks, trustTimes: CAM.tsSource !== 'now' } }, [buf.buffer]);
-    if (!running || S.mode !== 'cam') { CAM.busy = false; return; }
-    DBG.push({ k: 'polar', key, ok: pm.ok, fa: pm.fa && +pm.fa.toFixed(3), q: pm.q && +pm.q.toFixed(2), coh: pm.coherence && +pm.coherence.toFixed(2), fs: pm.fs && +pm.fs.toFixed(2), r: pm.reason });
-    if (pm.ok && Math.abs(pm.fa) >= 0.06 && pm.q >= 0.45 && pm.validFrac >= 0.6 && pm.coherence >= 0.12) {
+  try { await finishWindowInner(); } finally { CAM.busy = false; }
+}
+async function finishWindowInner() {
+  const key = CAM.winKey || rateKey(), ep = CAM.epoch;
+  // seguimiento del ángulo alrededor del centro (cuenta sola cuántas aspas/rayos iguales hay)
+  const n = CAM.imgs.length, S2 = CAM.imgs[0].length, buf = new Uint8Array(n * S2);
+  for (let i = 0; i < n; i++) buf.set(CAM.imgs[i], i * S2);
+  const pm = await job({ type: 'polar', buf, n, S2, size: work.width, times: Float64Array.from(CAM.times), opt: { N: 0, trustTimes: CAM.tsSource !== 'now' } }, [buf.buffer]);
+  if (!running || S.mode !== 'cam') return;
+  // si mientras se calculaba cambió la zona, la exposición o la linterna, se descarta
+  if (ep !== CAM.epoch) return;
+  DBG.push({ k: 'polar', key, ok: pm.ok, N: pm.N, fa: pm.fa && +pm.fa.toFixed(3), q: pm.q && +pm.q.toFixed(2), coh: pm.coherence && +pm.coherence.toFixed(2), fs: pm.fs && +pm.fs.toFixed(2), r: pm.reason });
+  if (pm.fs) { CAM.fsGuess = pm.fs; ui.fps.textContent = fmt(pm.fs, 1) + ' fps'; }
+  if (pm.ok) {
+    // cada hipótesis de cantidad de piezas que se pudo seguir (la real está entre ellas)
+    const subs = (pm.hyps && pm.hyps.length ? pm.hyps : [pm]).filter(h => Math.abs(h.fa) >= 0.06 && h.q >= 0.45 && h.validFrac >= 0.6 && h.coherence >= 0.18).map(h => {
       // cerca de media vuelta entre fotos no se sabe el sentido, pero sí cuánto: va sin signo
-      const nearNyq = Math.abs(pm.cyclesPerFrame) > 0.42;
-      addSession({ method: 'cam', label: 'Cámara ' + fmt(pm.fs, 1) + ' fps', a: nearNyq ? Math.abs(pm.fa) : pm.fa, fs: pm.fs, signed: !nearNyq, tol: Math.max(4 * pm.sigma, nearNyq ? 0.1 : 0.03), N: S.marks, dir: nearNyq ? 0 : S.dir });
-    }
-    if (pm.ok) { pm.t = performance.now(); CAM.polar.set(key, pm); CAM.polarCenter = pm.center; CAM.polarSig = pm.coherence >= 0.45 ? 'buena' : pm.coherence >= 0.2 ? 'regular' : 'débil'; ui.fps.textContent = fmt(pm.fs, 1) + ' fps'; }
-    else CAM.polarSig = null;
-    if (!pm.ok) CAM.polar.delete(key);
+      const nearNyq = Math.abs(h.cyclesPerFrame) > 0.42;
+      return { a: nearNyq ? Math.abs(h.fa) : h.fa, fs: h.fs, signed: !nearNyq, tol: Math.max(4 * h.sigma, nearNyq ? 0.1 : 0.03), N: h.N || 1, dir: nearNyq ? 0 : S.dir };
+    });
+    if (subs.length) addSession({ method: 'cam', label: 'Cámara ' + fmt(pm.fs, 1) + ' fps' + (pm.symSure && pm.N > 1 ? ' (dibujo repetido ×' + pm.N + ')' : ''), subs, fs: pm.fs, N: pm.symSure ? pm.N : 0 });
   }
-  // 2) análisis por píxeles (respaldo)
-  const pk = packFrames();
-  const m = await job({ type: 'measure', key, buf: pk.buf, n: pk.n, P: pk.P, times: pk.times, opt: { K: 20, trustTimes: CAM.tsSource !== 'now' } }, [pk.buf.buffer]);
-  if (!running || S.mode !== 'cam') { CAM.busy = false; return; }
-  DBG.push({ k: 'meas', key, fs: m.fs && +m.fs.toFixed(2), f: m.f && +m.f.toFixed(3), snr: m.snr && Math.round(m.snr), fold: m.fold && +m.fold.toFixed(2), n: m.n });
-  if (m.ok) {
-    CAM.liveIdx = m.idx; CAM.fsGuess = m.fs;
-    ui.fps.textContent = fmt(m.fs, 1) + ' fps'; ui.sig.textContent = CAM.polarSig ? 'seguimiento ' + CAM.polarSig : 'señal ' + sigLabel(m);
-    if (m.snr >= 20) CAM.measKeys.set(key, { fs: m.fs, t: performance.now(), snr: m.snr });
-    else CAM.measKeys.delete(key);
-    drawOverlay();
-  }
-  await solveNow(m);
-  CAM.busy = false;
+  if (pm.ok) {
+    pm.t = performance.now(); CAM.polar.set(key, pm); CAM.polarCenter = pm.center; CAM.detN = pm.symSure ? (pm.N || 1) : 0;
+    CAM.polarSig = pm.coherence >= 0.45 ? 'buena' : pm.coherence >= 0.2 ? 'regular' : 'débil';
+    ui.sig.textContent = 'seguimiento ' + CAM.polarSig + (pm.symSure && pm.N > 1 ? ' · dibujo ×' + pm.N : !pm.symSure ? ' · ¿cuántas aspas?' : '');
+  } else { CAM.polar.delete(key); CAM.polarSig = null; ui.sig.textContent = 'sin seguimiento'; CAM.lastReason = pm.reason; }
+  drawOverlay();
+  await solveNow();
+  // no se acepta otra ventana hasta que el cambio de fps haya terminado
+  CAM.settleUntil = Infinity; CAM.frames = []; CAM.imgs = []; CAM.times = [];
   await nextRate();
+  if (CAM.settleUntil === Infinity) newWindow(0);
 }
 
-async function solveNow(lastM) {
+const MSG_QUIETO = 'Lo que está dentro del círculo no gira, o gira justo al ritmo de la cámara. Ojo: en ventiladores, el logo del centro está en la rejilla y NO gira. Usá la zona «Grande» para que el círculo abarque las aspas.';
+const MSG_NOSIGUE = 'Todavía no logro seguir el giro. Que el círculo abarque lo que gira (aspas, rayos, chaveta), apoyá el celular para que no tiemble, y dale buena luz.';
+async function solveNow() {
   CAM.nSolves = (CAM.nSolves || 0) + 1;
   const nowP = performance.now();
   for (const [k, v] of CAM.polar) if (nowP - v.t > 40000) CAM.polar.delete(k);
   const pms = [...CAM.polar.values()];
-  if (pms.length) {
-    const [pLo, pHi] = bandHz(0.6);
-    const pr = E.solvePolar(pms, pLo, pHi, S.dir);
-    DBG.push({ k: 'psolve', ok: pr.ok, f: pr.f && +(pr.f * 60).toFixed(1), amb: pr.ambiguous, c: pr.candidates && pr.candidates.map(c => Math.round(c * 60)).join(','), r: pr.reason });
-    if (pr.ok || pr.reason === 'quieto') { CAM.usedPolar = true; drawOverlay(); return usePolarResult(pr); }
-  }
-  CAM.usedPolar = false;
-  // usar las mediciones recientes (de hace menos de 40 s) de fps distintos
-  const now = performance.now();
-  const keys = [], fsSeen = [];
-  for (const [k, v] of CAM.measKeys) {
-    if (now - v.t > 40000) { CAM.measKeys.delete(k); continue; }
-    keys.push(k); if (!fsSeen.some(f => Math.abs(f - v.fs) / f < 0.025)) fsSeen.push(v.fs);
-  }
-  if (!keys.length) {
-    CAM.solved = false;
-    setStatus('No veo un giro claro dentro de la zona. Tocá la imagen sobre la pieza que gira (chaveta, aspa) y apoyá el celular.', 'warn');
+  if (!pms.length) {
+    CAM.solved = false; CAM.lastUnique = 0;
+    if (useCombined(true)) return;
+    if (!held) { ui.rpm.textContent = '----'; ui.rpm.classList.add('dim'); ui.hz.textContent = '—'; ui.cands.innerHTML = ''; shown = null; }
+    setStatus(MSG_NOSIGUE, 'warn');
     return;
   }
-  const [bLo, bHi] = bandHz(0.6);
-  const r = await job({ type: 'solve', keys, fLo: bLo, fHi: bHi, flickerHz: 100 });
-  if (!running) return;
-  DBG.push({ k: 'solve', keys: keys.join(','), f: r.f && +(r.f * 60).toFixed(1), amb: r.ambiguous, n: r.nRates, c: r.candidates && r.candidates.map(c => Math.round(c * 60)).join(',') });
+  const [pLo, pHi] = bandHz(0.6);
+  const pr = E.solvePolar(pms, pLo, pHi, S.dir);
+  DBG.push({ k: 'psolve', ok: pr.ok, f: pr.f && +(pr.f * 60).toFixed(1), amb: pr.ambiguous, c: pr.candidates && pr.candidates.map(c => Math.round(c * 60)).join(','), r: pr.reason });
   if (DBG.length > 80) DBG.splice(0, DBG.length - 80);
-  if (!r.ok) {
-    CAM.solved = false; CAM.lastUnique = 0; ui.cands.innerHTML = '';
-    if (!held) { ui.rpm.textContent = '----'; ui.rpm.classList.add('dim'); ui.hz.textContent = '—'; }
-    setStatus(r.reason === 'congelado' ? 'La pieza se ve casi quieta: el giro coincide con los cuadros por segundo de la cámara (efecto estroboscópico) o la zona no está sobre lo que gira. Probá «Exposición corta», cambiá la luz, o usá Vibración.'
-      : r.reason === 'sin pico en el rango' ? 'Veo movimiento, pero ninguna velocidad dentro del rango de RPM aproximadas. Revisá el valor y «Marcas por vuelta».'
-      : 'No veo un giro claro dentro de la zona. Tocá la imagen sobre la pieza que gira (chaveta, aspa) y apoyá el celular.', 'warn');
-    return;
-  }
-  lastSpec = { kind: 'multi', data: r.comb, fLo: r.fLo, df: r.df, mark: r.f, cands: r.ambiguous ? r.candidates : null };
-  drawSpec();
-  const nRates = r.nRates || 1;
-  CAM.lastAmb = !!r.ambiguous;
-  const inBand = lastM && lastM.ok && fMaxHz() <= 0.49 * lastM.fs;
-  if (!r.ambiguous && (nRates >= 2 || S.approx > 0 || (inBand && !lastM.ambiguous && !lastM.nearSync && !E.looksLikeFlicker(lastM, 100)))) {
-    ui.cands.innerHTML = '';
-    // se confirma solo si dos resoluciones seguidas (con ventanas distintas) coinciden
-    const prev = CAM.lastUnique;
-    CAM.lastUnique = r.f;
-    if (prev && Math.abs(prev - r.f) / r.f < 0.01) {
-      CAM.solved = true;
-      showReading(r.f, { final: true, msg: nRates >= 2 ? 'Confirmado con ' + nRates + ' velocidades de muestreo.' : S.approx ? 'Confirmado dentro del rango de RPM aproximadas.' : 'Lectura confirmada.' });
-    } else {
-      CAM.solved = false;
-      showReading(r.f, { msg: 'Verificando con otra toma…' });
-    }
-  } else if (r.ambiguous) {
-    CAM.solved = false; CAM.lastUnique = 0;
-    // si el usuario ya eligió uno de los candidatos, se sigue mostrando su elección
-    const pick = CAM.pick && r.candidates.find(c => Math.abs(c - CAM.pick) / CAM.pick < 0.02);
-    if (pick) { CAM.pick = pick; showReading(pick, { final: true, msg: 'Según tu elección (' + fmt(toRpm(pick)) + ' RPM). Sigue habiendo otras posibles.' }); return; }
-    showUndecided();
-    const canMore = CAM.altRates.some(x => !CAM.failedRates.has(x) && !CAM.rates.includes(x));
-    setStatus(nRates >= 2 || !canMore
-      ? 'Hay varias velocidades posibles. Tocá la correcta, o cargá las RPM aproximadas (dato de chapa) con margen ± 5 %.'
-      : 'Varias velocidades posibles; probando otra velocidad de muestreo…', 'warn');
-    showCands(r.candidates);
-  } else {
-    // una sola velocidad de muestreo y fuera de rango directo
-    CAM.solved = false; CAM.lastUnique = 0;
-    const canMore = CAM.altRates.some(x => !CAM.failedRates.has(x) && !CAM.rates.includes(x));
-    showReading(r.f, { msg: canMore ? 'Lectura sin confirmar: probando otra velocidad de muestreo…'
-      : 'Sin confirmar: con un solo fps no puedo descartar otras velocidades. Cargá las RPM aproximadas (dato de chapa).' });
-  }
+  CAM.usedPolar = true;
+  return usePolarResult(pr);
 }
 
 function usePolarResult(pr) {
   if (pr.ok && !pr.ambiguous && useCombined(true)) return;
   if (!pr.ok) {
     CAM.solved = false; CAM.lastUnique = 0; ui.cands.innerHTML = '';
-    if (!held) { ui.rpm.textContent = '----'; ui.rpm.classList.add('dim'); ui.hz.textContent = '—'; }
-    setStatus('La pieza se ve quieta: no gira, o gira justo a un múltiplo de los cuadros por segundo de la cámara (efecto estroboscópico). Probá «Exposición corta», otra luz, o Vibración.', 'warn');
+    if (useCombined(true)) return;
+    if (!held) { ui.rpm.textContent = '----'; ui.rpm.classList.add('dim'); ui.hz.textContent = '—'; shown = null; }
+    setStatus(pr.reason === 'quieto' ? MSG_QUIETO : pr.reason === 'sin pico en el rango' ? 'Veo el giro, pero ninguna velocidad posible cae dentro de las RPM aproximadas que cargaste. Revisá ese valor.' : MSG_NOSIGUE, 'warn');
     return;
   }
   lastSpec = null; drawSpec();
@@ -1775,7 +1956,7 @@ function usePolarResult(pr) {
     const precise = 2 * unc / pr.f < 0.005 || toRpm(2 * unc) < 2;
     if (prev && Math.abs(prev - pr.f) < Math.max(3 * unc, 0.001 * pr.f) && precise) {
       CAM.solved = true;
-      showReading(pr.f, { final: true, keepHz: true, msg: 'Confirmado siguiendo el giro' + (nRates >= 2 ? ' con ' + nRates + ' velocidades de cámara.' : S.approx ? ' dentro del rango de RPM aproximadas.' : '.') });
+      showReading(pr.f, { final: true, keepHz: true, msg: 'Confirmado siguiendo el giro' + (CAM.detN > 1 ? ' (el dibujo se repite ' + CAM.detN + ' veces por vuelta)' : '') + (nRates >= 2 ? ' con ' + nRates + ' velocidades de cámara.' : S.approx ? ', dentro del rango de RPM aproximadas.' : '.') });
     } else { CAM.solved = false; showReading(pr.f, { keepHz: true, msg: !precise ? 'Siguiendo el giro, pero la lectura todavía es imprecisa (±' + fmt(toRpm(2 * unc)) + ' RPM). Apoyá el celular y dale más luz.' : 'Siguiendo el giro… verificando con otra toma.' }); }
     return;
   }
@@ -1789,15 +1970,23 @@ function usePolarResult(pr) {
   setStatus(twoDirs && !S.dir ? 'Dos valores posibles según el sentido de giro. Elegí el sentido en Ajustes, o medí también con Vibración.'
     : canMore ? 'Varias velocidades posibles; probando otra velocidad de cámara…'
     : S.approx ? 'Varias velocidades posibles en el rango. Probá margen ± 5 % o elegí el sentido de giro.'
-    : 'Varias velocidades posibles. Medí también con Vibración: la app combina las dos y se queda con la que coincide.', 'warn');
+    : 'Varias velocidades posibles' + (CAM.detN > 1 ? ' (el dibujo se repite ' + CAM.detN + ' veces por vuelta, eso da más opciones)' : CAM.detN === 0 ? ' (no estoy seguro de cuántas aspas iguales tiene, así que incluyo todas las opciones)' : '') + '. Medí también con Vibración: la app combina las dos y se queda con la que coincide.', 'warn');
   showCands(pr.candidates);
 }
 
+// todas las reconfiguraciones de la cámara pasan en fila (si no, la última en terminar
+// pisa a las otras: fps, exposición, linterna)
+let applyQ = Promise.resolve();
+function applyCam(c) {
+  const p = applyQ.then(() => { if (!CAM.track) throw new Error('sin cámara'); return CAM.track.applyConstraints(c); });
+  applyQ = p.catch(() => {});
+  return p;
+}
 async function setRate(r) {
   CAM.curRate = r;
-  try { await CAM.track.applyConstraints(camConstraints(r == null ? null : { exact: r })); return true; }
+  try { await applyCam(camConstraints(r == null ? null : { exact: r })); return true; }
   catch (e) {
-    try { await CAM.track.applyConstraints(camConstraints(r == null ? null : { ideal: r, max: r + 0.5 })); return true; }
+    try { await applyCam(camConstraints(r == null ? null : { ideal: r, max: r + 0.5 })); return true; }
     catch (e2) { return false; }
   }
 }
@@ -1824,7 +2013,7 @@ async function nextRate() {
   } else {
     // el celular no permite cambiar los fps: seguir con ventana deslizante
     newWindow(0);
-    if (!CAM.warnedRates) { CAM.warnedRates = true; showAlert(S.approx ? '' : 'Tu cámara no deja cambiar la velocidad de cuadros, así que no puedo confirmar con un segundo «destello». Sin más datos, las lecturas valen solo por debajo de ' + fmt(toRpm(0.49 * (CAM.fsGuess || 30))) + ' RPM. Para motores cargá las RPM aproximadas (dato de chapa): con eso alcanza.'); }
+    CAM.warnedRates = true;
   }
 }
 
@@ -1877,7 +2066,7 @@ function drawOverlay() {
     octx.strokeStyle = '#f2c200'; octx.beginPath(); octx.arc(px, py, 6 * dpr, 0, 7); octx.stroke();
   }
   // celdas donde se detecta el movimiento (solo si se usa el método de respaldo)
-  if (CAM.liveIdx && !CAM.usedPolar) {
+  if (false) {
     const c = R.side * sc / CAM.GW;
     octx.strokeStyle = '#f2c200';
     for (const i of CAM.liveIdx) {
@@ -1888,7 +2077,7 @@ function drawOverlay() {
 }
 
 // tocar la imagen = mover la zona de medición
-ov.addEventListener('pointerdown', (ev) => {
+ov.addEventListener('click', (ev) => {
   if (!running || S.mode !== 'cam' || !video.videoWidth) return;
   const r = ov.getBoundingClientRect();
   const vw = video.videoWidth, vh = video.videoHeight;
@@ -1911,15 +2100,24 @@ $('zCenter').addEventListener('click', () => { S.roi.x = 0.5; S.roi.y = 0.5; sav
 
 // ---------- Micrófono ----------
 const MIC = { stream: null, ac: null, an: null, buf: null, avg: null, timer: 0, sr: 0 };
-async function startMic() {
+async function startMic(g) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador no permite usar el micrófono.');
-  const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
-  MIC.stream = st;
+  clearInterval(MIC.timer);
+  // el contexto de audio se crea y se activa DURANTE el toque (iOS lo exige)
   const AC = window.AudioContext || window.webkitAudioContext;
-  let ac, src;
-  try { ac = new AC({ sampleRate: 16000 }); src = ac.createMediaStreamSource(st); }
-  catch (e) { try { ac && ac.close(); } catch (e2) {} ac = new AC(); src = ac.createMediaStreamSource(st); }
-  await ac.resume().catch(() => {});
+  let ac;
+  try { ac = new AC({ sampleRate: 16000 }); } catch (e) { ac = new AC(); }
+  const resumed = ac.resume().catch(() => {});
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false }); }
+  catch (e) { ac.close().catch(() => {}); throw e; }
+  if (!alive(g)) { st.getTracks().forEach(t => t.stop()); ac.close().catch(() => {}); throw CANCEL; }
+  MIC.stream = st;
+  let src;
+  try { src = ac.createMediaStreamSource(st); }
+  catch (e) { try { ac.close(); } catch (e2) {} ac = new AC(); src = ac.createMediaStreamSource(st); ac.resume().catch(() => {}); }
+  await resumed;
+  if (!alive(g)) { st.getTracks().forEach(t => t.stop()); ac.close().catch(() => {}); throw CANCEL; }
   const an = ac.createAnalyser(); an.fftSize = 32768; an.smoothingTimeConstant = 0;
   src.connect(an);
   MIC.ac = ac; MIC.an = an; MIC.sr = ac.sampleRate; MIC.buf = new Float32Array(an.fftSize); MIC.avg = null; MIC.t0 = performance.now();
@@ -1932,6 +2130,7 @@ function stopMic() {
   if (MIC.ac) MIC.ac.close().catch(() => {});
   MIC.stream = null; MIC.ac = null; MIC.avg = null;
 }
+function elapsedOK() { return MIC.t0 && performance.now() - MIC.t0 > 1500; }
 function micTick() {
   if (!running || S.mode !== 'mic' || !MIC.an) return;
   MIC.an.getFloatTimeDomainData(MIC.buf);
@@ -1947,6 +2146,7 @@ function micTick() {
   ui.fps.textContent = fmt(MIC.sr / 1000, 0) + ' kHz';
   ui.sig.textContent = 'nivel ' + fmt(20 * Math.log10(rms + 1e-9), 0) + ' dB';
   ui.prog.style.width = Math.min(100, 100 * elapsed / (MIC.buf.length / MIC.sr + 1)) + '%';
+  if (rms < 1e-4 && elapsedOK()) { setStatus('No llega sonido. Revisá el permiso del micrófono.', 'warn'); return; }
   if (!pk.ok) return;
   const j0 = Math.max(0, Math.floor(bLo / binHz) - 2);
   lastSpec = { kind: 'mic', data: pk.Q.subarray(j0, Math.ceil(fHi / binHz) + 1), fLo: j0 * binHz, df: binHz, mark: pk.f };
@@ -1968,15 +2168,17 @@ function pushVib(tms, x, y, z) {
   const W = vibWin();
   while (VIB.t.length > 2 && t - VIB.t[0] > W) { VIB.t.shift(); VIB.x.shift(); VIB.y.shift(); VIB.z.shift(); }
 }
-async function startVib() {
+async function startVib(g) {
+  stopVib();
   VIB.t = []; VIB.x = []; VIB.y = []; VIB.z = []; VIB.lastT = -1; VIB.hist = []; VIB.sensor = null; VIB.handler = null;
+  let sn;
   if ('Accelerometer' in window) {
     try {
       if (navigator.permissions && navigator.permissions.query) {
         const p = await navigator.permissions.query({ name: 'accelerometer' }).catch(() => null);
         if (p && p.state === 'denied') throw Object.assign(new Error('permiso'), { name: 'NotAllowedError' });
       }
-      const sn = new window.Accelerometer({ frequency: 60 });
+      sn = new window.Accelerometer({ frequency: 60 });
       await new Promise((res, rej) => {
         let got = false;
         const to = setTimeout(() => rej(new Error('sin lecturas')), 2500);
@@ -1984,9 +2186,13 @@ async function startVib() {
         sn.addEventListener('error', (e) => { if (!got) { clearTimeout(to); rej(e.error || e); } });
         sn.start();
       });
+      if (!alive(g)) { try { sn.stop(); } catch (e2) {} throw CANCEL; }
       VIB.sensor = sn; VIB.src = 'sensor';
+      // si el sensor falla después de empezar, se nota en vibTick (lecturas viejas)
+      sn.addEventListener('error', () => { VIB.sensorError = true; });
     } catch (e) {
-      if (e && e.name === 'NotAllowedError') throw e;
+      if (e && (e.name === 'NotAllowedError' || e === CANCEL)) throw e;
+      try { if (sn) sn.stop(); } catch (e2) {}
       VIB.sensor = null;
     }
   }
@@ -1995,13 +2201,15 @@ async function startVib() {
     if (typeof DeviceMotionEvent.requestPermission === 'function') {
       const r = await DeviceMotionEvent.requestPermission();
       if (r !== 'granted') throw Object.assign(new Error('permiso'), { name: 'NotAllowedError' });
+      if (!alive(g)) throw CANCEL;
     }
     VIB.handler = (ev) => { const g = ev.accelerationIncludingGravity || ev.acceleration; if (g && g.x != null) pushVib(ev.timeStamp, g.x, g.y, g.z); };
     window.addEventListener('devicemotion', VIB.handler);
     VIB.src = 'devicemotion';
   }
   $('vmsg').style.display = ''; $('vmsg').textContent = 'Apoyá el celular firme y plano sobre la carcasa del motor, cerca de un rodamiento.';
-  VIB.timer = setInterval(vibTick, 1000);
+  VIB.sensorError = false;
+  clearInterval(VIB.timer); VIB.timer = setInterval(vibTick, 1000);
 }
 function stopVib() {
   clearInterval(VIB.timer); VIB.timer = 0;
@@ -2015,6 +2223,10 @@ function vibTick() {
   const span = n > 1 ? VIB.t[n - 1] - VIB.t[0] : 0;
   ui.prog.style.width = Math.min(100, 100 * span / W) + '%';
   if (n < 10) { setStatus('Esperando lecturas del acelerómetro…', 'info'); return; }
+  if (performance.now() / 1000 - VIB.lastT > 1.5 || VIB.sensorError) {
+    setStatus('El acelerómetro dejó de enviar lecturas. Tocá «Detener» y «Medir» de nuevo.', 'warn');
+    return;
+  }
   if (span < Math.min(W, 6)) { setStatus('Juntando datos… mantené el celular apoyado sobre la máquina.', 'info'); return; }
   const [lo, hi] = bandHz(2);
   const r = E.vibAnalyze({ t: VIB.t, x: VIB.x, y: VIB.y, z: VIB.z }, lo, hi, { mainsHz: 50 });
@@ -2064,6 +2276,7 @@ const sesAllow = () => S.mainsMotor ? (f) => E.mainsMotorAllowed(f * 60, 50) : n
 const SES_PEND = new Map();
 function sameReading(x, y) {
   if (x.kind === 'spec' || y.kind === 'spec') return true;
+  if (x.subs || y.subs) { const [lo, hi] = sesRange(); return E.combineSets([x, y], lo, hi, sesAllow()).ok; }
   // mismo ritmo de muestreo: el movimiento aparente tiene que ser el mismo
   if (Math.abs(x.fs - y.fs) / x.fs < 0.02) {
     const da = x.signed ? Math.abs(x.a - y.a) : Math.abs(Math.abs(x.a) - Math.abs(y.a));
@@ -2193,11 +2406,18 @@ async function start() {
   running = true;
   $('go').textContent = 'Detener'; $('go').classList.add('on');
   setStatus(S.mode === 'cam' ? 'Midiendo… apuntá la cruz al centro del eje.' : S.mode === 'vib' ? 'Apoyá el celular sobre la máquina…' : 'Escuchando…', 'info');
+  const g = ++runGen;
   try {
-    if (S.mode === 'cam') await startCam(); else if (S.mode === 'vib') await startVib(); else await startMic();
+    if (S.mode === 'cam') await startCam(g); else if (S.mode === 'vib') await startVib(g); else await startMic(g);
     $('vhint').style.opacity = 1; clearTimeout(CAM.hintT); CAM.hintT = setTimeout(() => { $('vhint').style.opacity = 0; }, 8000);
-    try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    try {
+      if (navigator.wakeLock) {
+        const wl = await navigator.wakeLock.request('screen');
+        if (alive(g)) { if (wakeLock) wakeLock.release().catch(() => {}); wakeLock = wl; } else wl.release().catch(() => {});
+      }
+    } catch (e) {}
   } catch (e) {
+    if (e === CANCEL || g !== runGen) return;   // se detuvo/cambió de modo mientras arrancaba
     running = false; $('go').textContent = 'Medir'; $('go').classList.remove('on');
     const name = e && e.name;
     showAlert(name === 'NotAllowedError' ? 'No diste permiso. Habilitalo en los ajustes del navegador para este sitio y volvé a tocar «Medir».'
@@ -2209,7 +2429,7 @@ async function start() {
   }
 }
 function stop() {
-  running = false;
+  running = false; runGen++;
   stopCam(); stopMic(); stopVib();
   pending.clear();
   $('go').textContent = 'Medir'; $('go').classList.remove('on');
@@ -2217,6 +2437,16 @@ function stop() {
   if (shown) setStatus('Detenido. Última lectura: ' + fmt(shown.rpm, shown.rpm < 100 ? 1 : 0) + ' RPM.', 'info');
   else setStatus('Detenido.', 'info');
   ui.prog.style.width = '0%';
+}
+function finishMeasurement(rpm) {
+  if (!running) return;
+  stop();
+  S.log.unshift({ rpm, final: true, marks: curMarks(), mode: S.mode, t: Date.now() });
+  S.log = S.log.slice(0, 50); save(); renderLog();
+  ui.rpm.textContent = fmt(rpm, rpm < 100 ? 1 : 0); ui.rpm.classList.remove('dim');
+  setStatus('✓ Medición terminada: ' + fmt(rpm, rpm < 100 ? 1 : 0) + ' RPM (guardada en «Lecturas retenidas»). Tocá «Medir» para medir otra vez.', 'ok');
+  $('hold').disabled = true;
+  try { if (navigator.vibrate) navigator.vibrate(120); } catch (e) {}
 }
 $('go').addEventListener('click', () => running ? stop() : start());
 
@@ -2240,7 +2470,7 @@ function applyModeUI() {
   $('torch').classList.toggle('hide', m !== 'cam');
   $('marksHelp').textContent = m === 'vib' ? 'En Vibración no se usa: el desbalance da un pulso por vuelta.'
     : m === 'mic' ? 'En ventiladores, la cantidad de aspas (el sonido suele ser el paso de las aspas).'
-    : 'Cuántas cosas iguales pasan por la zona en una vuelta: 1 si mirás una chaveta o un tornillo; 3 si mirás las 3 aspas de un ventilador.';
+    : 'En Cámara no hace falta: la app cuenta sola las aspas o rayos iguales. Solo se usa en Sonido.';
   $('vmsg').style.display = '';
   $('vmsg').textContent = m === 'cam' ? 'La cámara se enciende al tocar «Medir».' : m === 'vib' ? 'Apoyá el celular firme sobre la carcasa del motor y tocá «Medir».' : 'El micrófono se enciende al tocar «Medir».';
 }
@@ -2253,11 +2483,7 @@ $('torch').addEventListener('click', async () => {
   CAM.torch = !CAM.torch;
   // applyConstraints reemplaza todo: se repiten resolución y fps actuales
   const r = CAM.curRate;
-  try { await CAM.track.applyConstraints(camConstraints(r == null ? null : { exact: r })); }
-  catch (e) {
-    try { await CAM.track.applyConstraints(camConstraints(r == null ? null : { ideal: r, max: r + 0.5 })); }
-    catch (e2) { CAM.torch = false; }
-  }
+  if (!(await setRate(r))) { CAM.torch = !CAM.torch; await setRate(r); }
   newWindow(0.5); CAM.lum = null;
   $('torch').setAttribute('aria-pressed', String(CAM.torch));
 });
@@ -2326,7 +2552,7 @@ $('shortExp').addEventListener('change', async () => {
   S.shortExp = $('shortExp').checked; save();
   if (running && S.mode === 'cam' && CAM.track) {
     if (S.shortExp && CAM.torchCap) { CAM.torch = true; $('torch').setAttribute('aria-pressed', 'true'); }
-    if (!S.shortExp) { try { await CAM.track.applyConstraints({ advanced: [{ exposureMode: 'continuous' }] }); } catch (e) {} }
+    if (!S.shortExp) { try { await applyCam(Object.assign(camConstraints(CAM.curRate == null ? null : { exact: CAM.curRate }), { advanced: [{ exposureMode: 'continuous' }].concat(CAM.torch ? [{ torch: true }] : []) })); } catch (e) {} }
     await setRate(CAM.curRate); newWindow(0.6); CAM.measKeys.clear(); CAM.lastUnique = 0;
   }
 });
