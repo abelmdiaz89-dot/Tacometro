@@ -25,7 +25,7 @@
 html,body{margin:0}
 body{background:var(--case);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-.wrap{max-width:560px;margin:0 auto;padding:12px 14px 40px}
+.wrap{max-width:560px;margin:0 auto;padding:12px 14px 120px}
 h1{font:700 22px/1.05 'Barlow Condensed',sans-serif;margin:0;letter-spacing:.01em}
 h2{font:700 20px/1.1 'Barlow Condensed',sans-serif;margin:0 0 10px}
 .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
@@ -56,8 +56,15 @@ h2{font:700 20px/1.1 'Barlow Condensed',sans-serif;margin:0 0 10px}
 .zone .seg button{min-height:36px;font-size:14px;padding:0 10px}
 .hide{display:none!important}
 #spec{display:block;width:100%;height:84px;margin-top:8px;background:var(--lcd);border-radius:12px}
-.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin-top:12px}
-.controls .go{grid-column:span 1}
+.controls{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px;
+  padding:10px max(14px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  background:var(--case);box-shadow:0 -4px 14px rgba(0,0,0,.28)}
+.controls .go{grid-column:span 2;min-height:62px;font-size:24px}
+.vtools{position:absolute;left:8px;right:8px;top:8px;display:flex;justify-content:flex-end;gap:6px;pointer-events:none;z-index:2}
+.vtools>*{pointer-events:auto}
+.vtools button{border:0;border-radius:10px;min-height:38px;padding:0 10px;font:600 14px Barlow,sans-serif;background:rgba(0,0,0,.55);color:#fff}
+.vtools button[aria-pressed=true]{background:#f2c200;color:#111}
+.vhint{transition:opacity .6s;position:absolute;left:8px;right:8px;bottom:8px;z-index:2;background:rgba(0,0,0,.6);color:#fff;font-size:13px;line-height:1.35;padding:6px 10px;border-radius:10px;pointer-events:none;text-align:center}
 .btn{border:0;border-radius:14px;min-height:56px;padding:0 6px;font:700 clamp(17px,4.6vw,20px) 'Barlow Condensed',sans-serif;cursor:pointer;background:var(--lcd);color:var(--lcd-ink)}
 .btn.go{background:var(--ink);color:var(--case)}
 .btn.go.on{background:var(--warn);color:#fff}
@@ -108,11 +115,23 @@ details p{margin:8px 0}
   <section class="display" aria-live="polite">
     <div class="readout"><span id="rpm" class="dim">----</span><span class="unit">RPM</span></div>
     <div class="sub"><span id="hz">—</span><span id="fps">—</span><span id="sig">—</span></div>
-    <div id="status" class="status info">Tocá «Medir» y apuntá al objeto que gira.</div>
+    <div id="status" class="status info">Tocá «Medir» (abajo) y apuntá al objeto que gira.</div>
     <div id="cands" class="cands"></div>
     <div class="bar"><i id="prog"></i></div>
   </section>
   <div id="alert" class="alert"></div>
+
+  <div id="view" class="view">
+    <video id="video" playsinline muted></video>
+    <canvas id="ov"></canvas>
+    <div id="vmsg" class="msg">La cámara se enciende al tocar «Medir».</div>
+    <div class="vtools" id="zoneRow" role="group" aria-label="Zona de medición">
+      <button id="zCenter">Centrar</button>
+      <button data-z="0.3">Chica</button><button data-z="0.5">Media</button><button data-z="0.8">Grande</button>
+    </div>
+    <div class="vhint" id="vhint">Apuntá la <b>cruz al centro del eje</b> · tocá la imagen para ajustar</div>
+  </div>
+  <canvas id="spec" aria-label="Espectro de frecuencias"></canvas>
   <section class="card" id="sesCard">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <h2 style="margin:0">Esta máquina</h2>
@@ -122,19 +141,6 @@ details p{margin:8px 0}
     <ul id="sesList" class="log"></ul>
     <div id="sesResult" class="status"></div>
   </section>
-
-  <div id="view" class="view">
-    <video id="video" playsinline muted></video>
-    <canvas id="ov"></canvas>
-    <div id="vmsg" class="msg">La cámara se enciende al tocar «Medir».</div>
-  </div>
-  <div class="zone" id="zoneRow">
-    <span>Tocá el <b>centro del eje</b>. El círculo tiene que abarcar el eje y la chaveta (o las aspas).</span>
-    <div class="seg" role="group" aria-label="Tamaño de la zona">
-      <button data-z="0.3">Chica</button><button data-z="0.5">Media</button><button data-z="0.8">Grande</button>
-    </div>
-  </div>
-  <canvas id="spec" aria-label="Espectro de frecuencias"></canvas>
 
   <div class="controls">
     <button id="go" class="btn go">Medir</button>
@@ -785,6 +791,7 @@ details p{margin:8px 0}
     const f = refineFreq([prep], best.f, 1.5 * df, 1);
     return {
       ok: true, f: Math.min(hi, Math.max(lo, f)), snr: best.v / ref, fs, T, n, apparent: aliasOf(f, fs),
+      model: { prep, T },
       ambiguous: rivals.length > 0 || !!harmonicOf, harmonicOf,
       candidates: [best, ...rivals].slice(0, 5).map(c => c.f).sort((a, b) => a - b),
       sp, fLo: gLo, df, valid: best.v / ref >= 15 && !(harmonicOf && harmonicOf.banned)
@@ -1038,7 +1045,8 @@ details p{margin:8px 0}
   // Velocidades reales compatibles con lo que se vio en una o varias mediciones.
   // f = |fa + k·fs| (k entero). dir: +1 horario, -1 antihorario, 0 desconocido.
   function solvePolar(meas, lo, hi, dir) {
-    const good = meas.filter(m => m && m.ok && m.q >= 0.45 && m.validFrac >= 0.6 && (m.coherence == null || m.coherence >= 0.12));
+    // cerca de media vuelta del patrón entre fotos no se sabe hacia dónde giró: no sirve
+    const good = meas.filter(m => m && m.ok && m.q >= 0.45 && m.validFrac >= 0.6 && (m.coherence == null || m.coherence >= 0.12) && Math.abs(m.cyclesPerFrame) <= 0.42);
     if (!good.length) return { ok: false, reason: 'sin seguimiento' };
     // casi congelado: el patrón casi no se mueve entre fotos
     const moving = good.filter(m => Math.abs(m.fa) >= 0.06 && Math.abs(m.cyclesPerFrame) >= 0.004);
@@ -1079,8 +1087,38 @@ details p{margin:8px 0}
   // coincide con todas. m: {a, fs, signed, tol, N, dir, harm}
   //  signed: a con signo (seguimiento de ángulo); si no, vale ±a.
   //  N: pulsos por vuelta que ve ese método. harm: también puede ser el 2× (vibración).
+  // Medición tipo «espectro»: en vez de reducirla a un valor plegado (que supone
+  // lecturas perfectamente regulares) se evalúa la potencia en cada velocidad candidata
+  // con los tiempos reales de cada lectura. Sirve para cualquier ritmo de muestreo.
+  function specTable(m, lo, hi) {
+    const key = lo.toFixed(4) + '|' + hi.toFixed(4);
+    if (m._c && m._c.key === key) return m._c;
+    const T = m.model.T, df = 1 / (6 * T);
+    const gLo = Math.max(0.3, lo - 2 / T), gHi = 2 * hi + 2 / T;
+    const nF = Math.max(3, Math.floor((gHi - gLo) / df) + 1);
+    const sp = spectrum(m.model.prep, gLo, df, nF);
+    let mx = 0; for (let j = 0; j < nF; j++) if (sp[j] > mx) mx = sp[j];
+    m._c = { key, sp, gLo, df, mx, T };
+    return m._c;
+  }
+  function specValue(c, f) {
+    const j0 = Math.max(0, Math.floor((f - 1 / c.T - c.gLo) / c.df)), j1 = Math.min(c.sp.length - 1, Math.ceil((f + 1 / c.T - c.gLo) / c.df));
+    let v = 0; for (let j = j0; j <= j1; j++) if (c.sp[j] > v) v = c.sp[j];
+    return c.mx > 0 ? v / c.mx : 0;
+  }
+  const SPEC_MIN = 0.35;
   function rotCandidates(m, lo, hi) {
     const out = [];
+    if (m.kind === 'spec') {
+      const c = specTable(m, lo, hi), tol = Math.max(0.05, 0.5 / c.T);
+      for (let j = 1; j < c.sp.length - 1; j++) {
+        if (!(c.sp[j] >= c.sp[j - 1] && c.sp[j] > c.sp[j + 1]) || c.sp[j] < SPEC_MIN * c.mx) continue;
+        const F = refinePeak(c.sp, j, c.gLo, c.df).f;
+        if (F >= lo && F <= hi) out.push({ f: F, tol, h: 1 });
+        if (F / 2 >= lo && F / 2 <= hi) out.push({ f: F / 2, tol: tol / 2, h: 2 });
+      }
+      return out;
+    }
     const hs = m.harm ? [1, 2] : [1];
     for (const h of hs) {
       const NN = (m.N || 1) * h;
@@ -1094,23 +1132,47 @@ details p{margin:8px 0}
     }
     return out;
   }
-  function matches(m, f) {
+  // ¿hay un pico del espectro justo en F? (se ubica el máximo con precisión, no basta
+  // con estar en la "falda" de un pico vecino)
+  function specPeakAt(c, F) {
+    const j0 = Math.max(1, Math.floor((F - 2 / c.T - c.gLo) / c.df)), j1 = Math.min(c.sp.length - 2, Math.ceil((F + 2 / c.T - c.gLo) / c.df));
+    let bj = -1;
+    for (let j = j0; j <= j1; j++) if (bj < 0 || c.sp[j] > c.sp[bj]) bj = j;
+    if (bj < 0 || c.sp[bj] < SPEC_MIN * c.mx) return null;
+    const P = refinePeak(c.sp, bj, c.gLo, c.df).f;
+    return Math.abs(P - F) <= Math.max(0.05, 0.5 / c.T) * (c.relax || 1) ? P : null;
+  }
+  function matches(m, f, lo, hi) {
+    if (m.kind === 'spec') {
+      const c = specTable(m, lo, hi), tol = Math.max(0.05, 0.5 / c.T);
+      let P = specPeakAt(c, f);
+      if (P != null) return { f: P, tol, h: 1 };
+      P = specPeakAt(c, 2 * f);
+      if (P != null) return { f: P / 2, tol: tol / 2, h: 2 };
+      return null;
+    }
     const c = rotCandidates(m, f * 0.8, f * 1.25);
     return c.find(x => Math.abs(x.f - f) <= x.tol);
   }
   function combineSets(meas, lo, hi, allow) {
-    const ms = meas.filter(m => m && m.fs > 0 && isFinite(m.a));
+    // (una segunda pasada más tolerante daba a veces una velocidad equivocada: mejor
+    // avisar que no coinciden que inventar)
+    return combineCore(meas, lo, hi, allow, 1);
+  }
+  function combineCore(meas, lo, hi, allow, relax) {
+    for (const m of meas) if (m && m.kind === 'spec') { specTable(m, lo, hi).relax = relax; }
+    const ms = meas.filter(m => m && ((m.kind === 'spec' && m.model) || (m.fs > 0 && isFinite(m.a))));
     if (ms.length < 1) return { ok: false };
     const sets = ms.map(m => rotCandidates(m, lo, hi).filter(c => !allow || allow(c.f)));
-    let bi = 0;
-    for (let i = 1; i < sets.length; i++) if (sets[i].length < sets[bi].length) bi = i;
-    // el más preciso para dar el valor final
+    let bi = -1;
+    for (let i = 0; i < sets.length; i++) if (ms[i].kind !== 'spec' && (bi < 0 || sets[i].length < sets[bi].length)) bi = i;
+    if (bi < 0) bi = 0;
     let out = [];
     for (const c of sets[bi]) {
       let ok = true, sum = c.f / c.tol ** 2, w = 1 / c.tol ** 2, h2 = c.h > 1;
       for (let i = 0; i < ms.length; i++) {
         if (i === bi) continue;
-        const x = matches(ms[i], c.f);
+        const x = matches(ms[i], c.f, lo, hi);
         if (!x || Math.abs(x.f - c.f) > x.tol + c.tol) { ok = false; break; }
         sum += x.f / x.tol ** 2; w += 1 / x.tol ** 2; if (x.h > 1) h2 = true;
       }
@@ -1379,10 +1441,52 @@ function setupExposure(caps) {
     const iso = caps.iso;
     CAM.isoVal = iso && iso.max ? Math.min(iso.max, Math.max(iso.min || 0, 1600)) : 0;
   }
-  $('expNote').textContent = CAM.expOK
-    ? 'Fotos de ' + fmt(CAM.expVal / 10, 1) + ' ms con linterna: «congelan» el giro como un destello de estroboscopio. La imagen se ve más oscura: es normal.'
-    : 'Tu celular o navegador no permite fijar la exposición desde una página web. Usá mucha luz y la linterna.';
+  updateExpNote();
   $('shortExp').disabled = !CAM.expOK;
+}
+function updateExpNote() {
+  $('expNote').textContent = CAM.expOK
+    ? 'Fotos de ' + fmt(CAM.expVal / 10, 1) + ' ms con linterna: «congelan» el giro como un destello de estroboscopio. Si la imagen sale oscura, la app alarga la exposición sola (hasta 8 ms).'
+    : 'Tu celular o navegador no permite fijar la exposición desde una página web. Usá mucha luz y la linterna.';
+}
+
+// Mantenimiento cada 1,5 s: brillo (exposición automática), linterna y vista previa
+async function camMaintenance() {
+  if (!running || S.mode !== 'cam' || !CAM.track) return;
+  const L = CAM.lum;
+  // 1) vista previa más clara para poder apuntar (solo lo que se ve; no cambia la medición)
+  if (L != null) { const g = Math.max(1, Math.min(5, 110 / Math.max(L, 5))); video.style.filter = g > 1.05 ? 'brightness(' + g.toFixed(2) + ')' : ''; }
+  if (CAM.maintBusy) return;
+  CAM.maintBusy = true;
+  try {
+    // 2) exposición: si está oscuro, alargarla (y subir la sensibilidad); si está quemado, acortarla
+    if (S.shortExp && CAM.expOK && L != null && CAM.caps && CAM.caps.exposureTime) {
+      const et = CAM.caps.exposureTime, minV = Math.max(et.min || 0, 1), maxV = Math.min(et.max, 80);
+      let v = CAM.expVal;
+      if (L < 45 && v < maxV) v = Math.min(maxV, v * 2);
+      else if (L > 185 && v > minV * 1.5) v = Math.max(minV, v / 2);
+      if (et.step > 0) v = Math.max(minV, Math.round(v / et.step) * et.step);
+      if (v !== CAM.expVal) {
+        CAM.expVal = v;
+        if (L < 45 && CAM.caps.iso && CAM.caps.iso.max) CAM.isoVal = Math.min(CAM.caps.iso.max, 3200);
+        await setRate(CAM.curRate);
+        newWindow(0.6); CAM.measKeys.clear(); CAM.polar.clear(); CAM.lum = null;
+        updateExpNote();
+      } else if (L < 18 && !CAM.solved) setStatus('Muy oscuro aunque la exposición está al máximo. Acercate, prendé la linterna o sumá luz.', 'warn');
+    }
+    // 3) linterna: algunos celulares la apagan al reconfigurar la cámara; se vuelve a prender
+    if (CAM.torch && CAM.torchCap) {
+      let on = null;
+      try { const st = CAM.track.getSettings(); if ('torch' in st) on = !!st.torch; } catch (e) {}
+      if (on != null) $('torch').setAttribute('aria-pressed', String(on));
+      if (on === false) {
+        const now = performance.now();
+        CAM.torchFix = (CAM.torchFix || []).filter(t => now - t < 60000);
+        if (CAM.torchFix.length < 3) { CAM.torchFix.push(now); await setRate(CAM.curRate); newWindow(0.4); }
+        else if (!CAM.torchWarned) { CAM.torchWarned = true; showAlert('Tu celular apaga la linterna cuando la app ajusta la cámara. Si queda oscuro, apagá «Exposición corta» o sumá luz.'); }
+      }
+    }
+  } finally { CAM.maintBusy = false; }
 }
 
 async function startCam() {
@@ -1393,8 +1497,9 @@ async function startCam() {
   video.srcObject = st;
   await video.play().catch(() => {});
   const caps = CAM.track.getCapabilities ? CAM.track.getCapabilities() : {};
-  CAM.torchCap = !!caps.torch;
+  CAM.torchCap = !!caps.torch; CAM.caps = caps; CAM.lum = null; CAM.torchFix = []; CAM.torchWarned = false;
   $('torch').disabled = !CAM.torchCap;
+  clearInterval(CAM.maint); CAM.maint = setInterval(camMaintenance, 1500);
   setupExposure(caps);
   // con exposición corta hace falta luz: se prende la linterna (se puede apagar)
   if (S.shortExp && CAM.expOK && CAM.torchCap) CAM.torch = true;
@@ -1418,6 +1523,7 @@ function stopCam() {
   if (CAM.frameCb && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(CAM.frameCb);
   if (CAM.raf) cancelAnimationFrame(CAM.raf);
   CAM.frameCb = 0; CAM.raf = 0; CAM.liveIdx = null;
+  clearInterval(CAM.maint); CAM.maint = 0; video.style.filter = '';
   if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop());
   CAM.stream = null; CAM.track = null; video.srcObject = null;
   octx.clearRect(0, 0, ov.width, ov.height);
@@ -1466,7 +1572,10 @@ function onFrame(now, md, fromRaf) {
   const W = work.width, P = GW * GH;
   // imagen completa de la zona (128×128) para el seguimiento de ángulo
   const img = new Uint8Array(W * work.height);
-  for (let i = 0, o = 0; i < img.length; i++, o += 4) img[i] = (px[o] * 77 + px[o + 1] * 150 + px[o + 2] * 29) >> 8;
+  let lsum = 0;
+  for (let i = 0, o = 0; i < img.length; i++, o += 4) { img[i] = (px[o] * 77 + px[o + 1] * 150 + px[o + 2] * 29) >> 8; lsum += img[i]; }
+  const lm = lsum / img.length;
+  CAM.lum = CAM.lum == null ? lm : CAM.lum * 0.9 + lm * 0.1;
   const fr = new Float32Array(P);
   for (let gy = 0; gy < GH; gy++) {
     let rowSum = 0;
@@ -1544,8 +1653,11 @@ async function finishWindow() {
     const pm = await job({ type: 'polar', buf, n, S2, size: work.width, times: Float64Array.from(CAM.times), opt: { N: S.marks, trustTimes: CAM.tsSource !== 'now' } }, [buf.buffer]);
     if (!running || S.mode !== 'cam') { CAM.busy = false; return; }
     DBG.push({ k: 'polar', key, ok: pm.ok, fa: pm.fa && +pm.fa.toFixed(3), q: pm.q && +pm.q.toFixed(2), coh: pm.coherence && +pm.coherence.toFixed(2), fs: pm.fs && +pm.fs.toFixed(2), r: pm.reason });
-    if (pm.ok && Math.abs(pm.fa) >= 0.06 && pm.q >= 0.45 && pm.validFrac >= 0.6 && pm.coherence >= 0.12)
-      addSession({ method: 'cam', label: 'Cámara ' + fmt(pm.fs, 1) + ' fps', a: pm.fa, fs: pm.fs, signed: true, tol: Math.max(4 * pm.sigma, 0.03), N: S.marks, dir: S.dir });
+    if (pm.ok && Math.abs(pm.fa) >= 0.06 && pm.q >= 0.45 && pm.validFrac >= 0.6 && pm.coherence >= 0.12) {
+      // cerca de media vuelta entre fotos no se sabe el sentido, pero sí cuánto: va sin signo
+      const nearNyq = Math.abs(pm.cyclesPerFrame) > 0.42;
+      addSession({ method: 'cam', label: 'Cámara ' + fmt(pm.fs, 1) + ' fps', a: nearNyq ? Math.abs(pm.fa) : pm.fa, fs: pm.fs, signed: !nearNyq, tol: Math.max(4 * pm.sigma, nearNyq ? 0.1 : 0.03), N: S.marks, dir: nearNyq ? 0 : S.dir });
+    }
     if (pm.ok) { pm.t = performance.now(); CAM.polar.set(key, pm); CAM.polarCenter = pm.center; CAM.polarSig = pm.coherence >= 0.45 ? 'buena' : pm.coherence >= 0.2 ? 'regular' : 'débil'; ui.fps.textContent = fmt(pm.fs, 1) + ' fps'; }
     else CAM.polarSig = null;
     if (!pm.ok) CAM.polar.delete(key);
@@ -1787,13 +1899,15 @@ ov.addEventListener('pointerdown', (ev) => {
   roiChanged();
 });
 function roiChanged() {
+  $('vhint').style.opacity = 0;
   CAM.liveIdx = null; CAM.measKeys.clear(); CAM.polar.clear(); CAM.polarCenter = null; CAM.lastUnique = 0; CAM.solved = false; CAM.pick = 0;
   ui.cands.innerHTML = ''; history = [];
   if (running && S.mode === 'cam') { newWindow(0.3); setStatus('Zona cambiada. Midiendo…', 'info'); }
   renderZone(); drawOverlay();
 }
-function renderZone() { for (const b of document.querySelectorAll('#zoneRow button')) b.setAttribute('aria-pressed', String(+b.dataset.z === S.roi.s)); }
-for (const b of document.querySelectorAll('#zoneRow button')) b.addEventListener('click', () => { S.roi.s = +b.dataset.z; save(); roiChanged(); });
+function renderZone() { for (const b of document.querySelectorAll('#zoneRow button[data-z]')) b.setAttribute('aria-pressed', String(+b.dataset.z === S.roi.s)); }
+for (const b of document.querySelectorAll('#zoneRow button[data-z]')) b.addEventListener('click', () => { S.roi.s = +b.dataset.z; save(); roiChanged(); });
+$('zCenter').addEventListener('click', () => { S.roi.x = 0.5; S.roi.y = 0.5; save(); roiChanged(); });
 
 // ---------- Micrófono ----------
 const MIC = { stream: null, ac: null, an: null, buf: null, avg: null, timer: 0, sr: 0 };
@@ -1907,9 +2021,12 @@ function vibTick() {
   if (r.fs) ui.fps.textContent = fmt(r.fs, 0) + ' lecturas/s';
   ui.sig.textContent = r.ok ? 'señal ' + (r.snr >= 60 ? 'buena' : r.snr >= 15 ? 'regular' : 'débil') : 'señal débil';
   if (r.sp) { lastSpec = { kind: 'vib', data: r.sp, fLo: r.fLo, df: r.df, mark: r.ok ? r.f : 0, cands: r.ok && r.ambiguous ? r.candidates : null }; drawSpec(); }
-  if (r.ok && r.valid && r.apparent >= 0.3) addSession({ method: 'vib', label: 'Vibración ' + fmt(r.fs, 0) + ' lect/s', a: r.apparent, fs: r.fs, signed: false, tol: Math.max(0.1, 1 / r.T), N: 1, harm: true });
+  // a la combinación va el espectro completo (con los tiempos reales de cada lectura)
+  if (r.ok && r.valid && r.model) addSession({ method: 'vib', kind: 'spec', label: 'Vibración ' + fmt(r.fs, 0) + ' lect/s', model: r.model, fs: r.fs, N: 1 });
   if (!r.ok || !r.valid) {
     VIB.hist = [];
+    if (useCombined(true)) return;
+    if (!held) { ui.rpm.textContent = '----'; ui.rpm.classList.add('dim'); ui.cands.innerHTML = ''; shown = null; }
     setStatus('No aparece una vibración de giro clara. Apoyá el celular firme sobre la carcasa (cerca del rodamiento), sin tocarlo con la mano si podés.', 'warn');
     return;
   }
@@ -1946,6 +2063,7 @@ function sesRange() {
 const sesAllow = () => S.mainsMotor ? (f) => E.mainsMotorAllowed(f * 60, 50) : null;
 const SES_PEND = new Map();
 function sameReading(x, y) {
+  if (x.kind === 'spec' || y.kind === 'spec') return true;
   // mismo ritmo de muestreo: el movimiento aparente tiene que ser el mismo
   if (Math.abs(x.fs - y.fs) / x.fs < 0.02) {
     const da = x.signed ? Math.abs(x.a - y.a) : Math.abs(Math.abs(x.a) - Math.abs(y.a));
@@ -1962,7 +2080,7 @@ function addSession(it) {
   it.key = key;
   // una lectura suelta no cambia nada: tiene que repetirse (3 seguidas en vibración,
   // 2 tomas en cámara). Así un pico equivocado no borra una medición buena.
-  const need = it.method === 'vib' ? 3 : 2;
+  const need = it.kind === 'spec' ? 1 : 2;
   const pend = (SES_PEND.get(key) || []).filter(x => sameReading(x, it));
   pend.push(it);
   SES_PEND.set(key, pend.slice(-need));
@@ -1982,6 +2100,12 @@ function combined() {
   const [lo, hi] = sesRange();
   const r = E.combineSets(items, lo, hi, sesAllow());
   r.n = items.length;
+  // estabilidad: si ya hubo un resultado único y lo nuevo sigue siendo compatible con
+  // él (aunque deje alguna otra opción), se mantiene. Si lo contradice, se descarta.
+  if (r.ok && r.unique && r.n >= 2) SES.lock = r.candidates[0];
+  else if (r.ok && !r.unique && SES.lock && r.candidates.some(c => Math.abs(c - SES.lock) / SES.lock < 0.004)) {
+    r.unique = true; r.candidates = [r.candidates.find(c => Math.abs(c - SES.lock) / SES.lock < 0.004)];
+  } else if (SES.lock && r.n >= 2) SES.lock = 0;
   r.methods = [...new Set(items.map(x => x.method))];
   return r;
 }
@@ -2001,7 +2125,7 @@ function renderSession() {
   $('sesHelp').style.display = items.length >= 2 ? 'none' : '';
   if (!items.length) { res.textContent = ''; return; }
   const r = combined();
-  if (!r || !r.ok) { res.className = 'status warn'; res.textContent = items.length > 1 ? 'Las mediciones no coinciden. ¿Cambió la velocidad entre una y otra? Tocá «Nueva máquina» y repetí.' : ''; return; }
+  if (!r || !r.ok) { res.className = 'status warn'; res.textContent = items.length > 1 ? 'Las mediciones no coinciden en ninguna velocidad. Puede que haya cambiado la velocidad, o que la vibración no se haya medido bien: repetí Vibración más tiempo, con el celular bien apoyado. Si sigue igual, tocá «Nueva máquina» y medí de nuevo.' : ''; return; }
   if (r.unique && (items.length >= 2 || S.mainsMotor || S.approx)) { res.className = 'status ok'; res.textContent = 'Resultado combinado: ' + rpmTxt(r.candidates[0]) + ' RPM ✓'; }
   else if (items.length >= 2) { res.className = 'status warn'; res.textContent = 'Quedan ' + r.candidates.length + ' posibles: ' + r.candidates.map(rpmTxt).join(' · ') + ' RPM. Medí con otro método (o con y sin «Exposición corta», que cambia los fps).'; }
   else {
@@ -2021,7 +2145,7 @@ function useCombined(strong) {
   showReading(f, { final: true, msg: 'Resuelto combinando ' + SES.map(x => x.label).join(' + ') + '.' });
   return true;
 }
-$('sesClear').addEventListener('click', () => { SES.length = 0; SES_PEND.clear(); renderSession(); });
+$('sesClear').addEventListener('click', () => { SES.length = 0; SES.lock = 0; SES_PEND.clear(); renderSession(); });
 
 // ---------- Espectro ----------
 const spec = $('spec'), sctx = spec.getContext('2d');
@@ -2031,7 +2155,8 @@ function drawSpec() {
   if (spec.width !== w || spec.height !== h) { spec.width = w; spec.height = h; }
   sctx.clearRect(0, 0, w, h);
   sctx.fillStyle = '#8d949c'; sctx.font = (11 * dpr) + 'px Barlow, sans-serif';
-  if (!lastSpec || !lastSpec.data || !lastSpec.data.length) { sctx.fillText('Espectro: aparece al medir', 10 * dpr, h / 2); return; }
+  if (!lastSpec || !lastSpec.data || !lastSpec.data.length) { spec.style.display = 'none'; return; }
+  spec.style.display = '';
   const d = lastSpec.data, n = d.length;
   let mx = 0; for (let i = 0; i < n; i++) if (d[i] > mx) mx = d[i];
   if (!(mx > 0)) return;
@@ -2067,9 +2192,10 @@ async function start() {
   CAM.solved = false; CAM.lastUnique = 0; CAM.pick = 0; CAM.nSolves = 0; CAM.lastAmb = false; CAM.warnedRates = false; CAM.busy = false; CAM.probing = false; CAM.fsGuess = 0;
   running = true;
   $('go').textContent = 'Detener'; $('go').classList.add('on');
-  setStatus(S.mode === 'cam' ? 'Midiendo… tocá la imagen sobre lo que gira.' : S.mode === 'vib' ? 'Apoyá el celular sobre la máquina…' : 'Escuchando…', 'info');
+  setStatus(S.mode === 'cam' ? 'Midiendo… apuntá la cruz al centro del eje.' : S.mode === 'vib' ? 'Apoyá el celular sobre la máquina…' : 'Escuchando…', 'info');
   try {
     if (S.mode === 'cam') await startCam(); else if (S.mode === 'vib') await startVib(); else await startMic();
+    $('vhint').style.opacity = 1; clearTimeout(CAM.hintT); CAM.hintT = setTimeout(() => { $('vhint').style.opacity = 0; }, 8000);
     try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
   } catch (e) {
     running = false; $('go').textContent = 'Medir'; $('go').classList.remove('on');
@@ -2107,6 +2233,7 @@ function applyModeUI() {
   $('mCam').setAttribute('aria-pressed', m === 'cam'); $('mVib').setAttribute('aria-pressed', m === 'vib'); $('mMic').setAttribute('aria-pressed', m === 'mic');
   $('view').classList.toggle('novideo', m !== 'cam');
   $('zoneRow').classList.toggle('hide', m !== 'cam');
+  $('vhint').classList.toggle('hide', m !== 'cam');
   $('expRow').classList.toggle('hide', m !== 'cam');
   $('dirRow').classList.toggle('hide', m !== 'cam');
   $('notchRow').classList.toggle('hide', m !== 'mic');
@@ -2131,7 +2258,7 @@ $('torch').addEventListener('click', async () => {
     try { await CAM.track.applyConstraints(camConstraints(r == null ? null : { ideal: r, max: r + 0.5 })); }
     catch (e2) { CAM.torch = false; }
   }
-  newWindow(0.5);
+  newWindow(0.5); CAM.lum = null;
   $('torch').setAttribute('aria-pressed', String(CAM.torch));
 });
 
