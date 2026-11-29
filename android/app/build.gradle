@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ar.tacometro'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ar.tacometro'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        propia {
+            // clave de firma fija: así cada versión nueva se instala encima de la anterior
+            storeFile file('tacometro.keystore')
+            storePassword 'tacometro'
+            keyAlias 'tacometro'
+            keyPassword 'tacometro'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.propia
+        }
+        debug {
+            signingConfig signingConfigs.propia
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
