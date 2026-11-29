@@ -88,12 +88,6 @@ class CamCtl {
 
     final ArrayDeque<byte[]> q = new ArrayDeque<>();
 
-    // dibujo encima de la vista previa
-    volatile Overlay ov;
-    volatile byte[] thumbBuf;
-    volatile int previewFrames = 0;
-    int thumbN = 0;
-
     // estadísticas
     volatile long resExp, resDur;
     volatile int resIso, resFlash = -1;
@@ -131,9 +125,7 @@ class CamCtl {
             }
 
             @Override
-            public void onSurfaceTextureUpdated(SurfaceTexture st) {
-                if (previewFrames++ == 0 && ov != null) ov.postInvalidate();
-            }
+            public void onSurfaceTextureUpdated(SurfaceTexture st) { }
         });
     }
 
@@ -224,8 +216,7 @@ class CamCtl {
                 if (prev == null || s.getWidth() > prev.getWidth()) prev = s;
             }
             if (prev == null) prev = ana;
-            long pd = map.getOutputMinFrameDuration(SurfaceTexture.class, prev);
-            long md = Math.max(anaDur == Long.MAX_VALUE ? 0 : anaDur, pd);
+            long md = anaDur == Long.MAX_VALUE ? 0 : anaDur;
             minFrameNs = md > 0 ? md : 33_333_333L;
             if (minFrameNs < 16_666_666L) minFrameNs = 16_666_666L; // como mucho 60 cuadros/s
         } catch (Exception e) {
@@ -310,7 +301,7 @@ class CamCtl {
         retries = 0;
         h.post(() -> {
             if (dev != null && ses != null) { applyRequest(); em.emit("opened", infoJson()); return; }
-            if (texAvailable) doOpen();
+            doOpen();
         });
     }
 
@@ -318,19 +309,13 @@ class CamCtl {
         if (!wantOpen || dev != null || opening) return;
         init();
         if (initError != null) { em.emit("error", err("init", initError)); wantOpen = false; return; }
-        SurfaceTexture st = tex.getSurfaceTexture();
-        if (st == null) return; // se reintenta cuando aparezca la superficie
         try {
-            st.setDefaultBufferSize(prev.getWidth(), prev.getHeight());
-            if (prevSurf != null) prevSurf.release();
-            prevSurf = new Surface(st);
             if (reader != null) reader.close();
             reader = ImageReader.newInstance(ana.getWidth(), ana.getHeight(), ImageFormat.YUV_420_888, 6);
             reader.setOnImageAvailableListener(this::onImage, h);
             synchronized (q) { q.clear(); }
+            prevJpeg = null;
             statT0 = 0;
-            previewFrames = 0;
-            thumbBuf = null;
             opening = true;
             final int g = ++gen;
             mgr.openCamera(camId, new CameraDevice.StateCallback() {
@@ -387,7 +372,9 @@ class CamCtl {
     @SuppressWarnings("deprecation")
     void createSession(final int g) {
         try {
-            dev.createCaptureSession(Arrays.asList(prevSurf, reader.getSurface()), new CameraCaptureSession.StateCallback() {
+            // una sola salida: de cada foto sale el análisis Y la vista previa (JPEG) que dibuja
+            // la página. Así la imagen se ve sí o sí, sin depender de capas de pantalla.
+            dev.createCaptureSession(Arrays.asList(reader.getSurface()), new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(CameraCaptureSession s) {
                     if (dev == null || !wantOpen || g != gen) { s.close(); return; }
@@ -440,7 +427,6 @@ class CamCtl {
         roiY = y;
         roiS = s;
         roiVer++;
-        if (ov != null) ov.postInvalidate();
     }
 
     Range<Integer> bestRange(double f) {
@@ -467,10 +453,9 @@ class CamCtl {
     }
 
     void applyRequest() {
-        if (dev == null || ses == null || reader == null || prevSurf == null) return;
+        if (dev == null || ses == null || reader == null) return;
         try {
             CaptureRequest.Builder b = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            b.addTarget(prevSurf);
             b.addTarget(reader.getSurface());
             b.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO);
             if (afVideo) b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
@@ -583,10 +568,7 @@ class CamCtl {
                 q.addLast(out);
                 while (q.size() > 300) q.pollFirst();
             }
-            if (++thumbN % 5 == 0 && ov != null) {
-                thumbBuf = Arrays.copyOfRange(out, 8, out.length);
-                ov.postInvalidate();
-            }
+            makePreview(im);
             // estadísticas cada ~1 s
             long now = SystemClock.elapsedRealtime();
             if (statT0 == 0) { statT0 = now; statN = 0; firstTs = ts; }
@@ -601,7 +583,6 @@ class CamCtl {
                 o.put("iso", resIso);
                 o.put("flash", resFlash);
                 o.put("skewMs", resSkew / 1e6);
-                o.put("prevFrames", previewFrames);
                 em.emit("stat", o.toString());
                 statT0 = now;
                 statN = 0;
@@ -612,6 +593,60 @@ class CamCtl {
         } finally {
             if (im != null) im.close();
         }
+    }
+
+    // ---------- vista previa: JPEG de la foto completa, ~12 por segundo ----------
+    volatile String prevJpeg = null;
+    volatile int prevSeq = 0;
+    int prevTaken = 0;
+    long prevLastMs = 0;
+    byte[] nv21;
+
+    void makePreview(Image im) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - prevLastMs < 80) return;
+        prevLastMs = now;
+        try {
+            int w = im.getWidth(), hh = im.getHeight();
+            Image.Plane[] pl = im.getPlanes();
+            int ySize = w * hh;
+            if (nv21 == null || nv21.length != ySize + ySize / 2) nv21 = new byte[ySize + ySize / 2];
+            ByteBuffer yb = pl[0].getBuffer();
+            int yRs = pl[0].getRowStride();
+            for (int r = 0; r < hh; r++) {
+                int base = r * yRs;
+                if (base + w > yb.limit()) break;
+                yb.position(base);
+                yb.get(nv21, r * w, w);
+            }
+            yb.rewind();
+            ByteBuffer ub = pl[1].getBuffer(), vb = pl[2].getBuffer();
+            int uRs = pl[1].getRowStride(), uPs = pl[1].getPixelStride();
+            int vRs = pl[2].getRowStride(), vPs = pl[2].getPixelStride();
+            int uLim = ub.limit(), vLim = vb.limit();
+            int o = ySize;
+            for (int r = 0; r < hh / 2; r++) {
+                for (int c = 0; c < w / 2; c++) {
+                    int vi = r * vRs + c * vPs, ui = r * uRs + c * uPs;
+                    nv21[o++] = vi < vLim ? vb.get(vi) : (byte) 128;
+                    nv21[o++] = ui < uLim ? ub.get(ui) : (byte) 128;
+                }
+            }
+            android.graphics.YuvImage yi = new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, hh, null);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(40000);
+            yi.compressToJpeg(new android.graphics.Rect(0, 0, w, hh), 60, bo);
+            prevJpeg = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+            prevSeq++;
+        } catch (Exception ex) {
+            android.util.Log.w("Tacometro", "preview", ex);
+        }
+    }
+
+    String takePreview() {
+        int s = prevSeq;
+        if (s == prevTaken || prevJpeg == null) return "";
+        prevTaken = s;
+        return prevJpeg;
     }
 
     String takeFrames() {

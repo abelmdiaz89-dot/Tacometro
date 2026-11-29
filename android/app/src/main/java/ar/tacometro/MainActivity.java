@@ -41,8 +41,6 @@ public class MainActivity extends Activity {
     FrameLayout root;
     WebView web;
     TextureView tex;
-    FrameLayout camBox;
-    Overlay ov;
     CamCtl cam;
     Strobe strobe;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -55,17 +53,14 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(14, 16, 19));
 
-        web = new WebView(this);
-        web.setBackgroundColor(Color.rgb(14, 16, 19));
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // la vista previa va ENCIMA de la página, en el recuadro que indica la página
-        camBox = new FrameLayout(this);
-        camBox.setBackgroundColor(Color.BLACK);
         tex = new TextureView(this);
-        camBox.addView(tex, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(camBox, new FrameLayout.LayoutParams(2, 2));
-        camBox.setVisibility(View.INVISIBLE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(2, 2);
+        root.addView(tex, lp);
+        tex.setVisibility(View.GONE);
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
         // de borde a borde (Android 15+): se respetan las barras del sistema
@@ -103,9 +98,6 @@ public class MainActivity extends Activity {
 
         cam = new CamCtl(this, tex, this::emit);
         strobe = new Strobe(this, this::emit);
-        ov = new Overlay(this, cam, this::emit);
-        cam.ov = ov;
-        camBox.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         String html = readAsset("index.html");
         // origen https propio: así funcionan el almacenamiento local y los Workers
@@ -140,7 +132,6 @@ public class MainActivity extends Activity {
         boolean was = cam.isOpen() || strobe.isRunning();
         cam.close();
         strobe.stop();
-        camBox.setVisibility(View.INVISIBLE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (was) emit("paused", "{}");
     }
@@ -221,6 +212,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String takePreview() {
+            return cam.takePreview();
+        }
+
+        @JavascriptInterface
         public void setViewRect(double x, double y, double w, double h) {
             ui.post(() -> {
                 float d = getResources().getDisplayMetrics().density;
@@ -230,32 +226,17 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Math.max(2, (int) Math.round(w * sc)), Math.max(2, (int) Math.round(h * sc)));
                 p.leftMargin = (int) Math.round(x * sc);
                 p.topMargin = (int) Math.round(y * sc);
-                camBox.setLayoutParams(p);
+                tex.setLayoutParams(p);
                 final float rad = 22 * sc;
-                camBox.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                tex.setOutlineProvider(new android.view.ViewOutlineProvider() {
                     @Override
                     public void getOutline(View v, android.graphics.Outline o) {
                         o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad);
                     }
                 });
-                camBox.setClipToOutline(true);
+                tex.setClipToOutline(true);
                 cam.onViewSize(p.width, p.height);
             });
-        }
-
-        /** muestra u oculta la vista previa (encima de la página) */
-        @JavascriptInterface
-        public void showPreview(boolean on) {
-            ui.post(() -> {
-                camBox.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
-                if (on) { camBox.bringToFront(); ov.invalidate(); }
-            });
-        }
-
-        /** datos para el dibujo encima de la cámara */
-        @JavascriptInterface
-        public void overlay(String pill, double cx, double cy, boolean auto) {
-            ov.setInfo(pill, cx, cy, auto);
         }
 
         @JavascriptInterface
@@ -294,7 +275,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String version() {
-            return "1.2";
+            return "1.3";
         }
     }
 
