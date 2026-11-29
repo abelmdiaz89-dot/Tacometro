@@ -91,6 +91,7 @@ class CamCtl {
     // estadísticas
     volatile long resExp, resDur;
     volatile int resIso, resFlash = -1;
+    volatile long resSkew = 0;
     long statT0 = 0;
     int statN = 0;
     long firstTs = 0, lastTs = 0;
@@ -465,8 +466,10 @@ class CamCtl {
             else if (afPicture) b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
             b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_OFF);
-            b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST);
-            b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST);
+            // sin reducción de ruido ni realce: algunos procesadores mezclan fotos seguidas
+            // y borronean lo que gira
+            b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF);
+            b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF);
             long frameNs = (long) (1e9 / Math.max(1, fps));
             frameNs = Math.max(minFrameNs, Math.min(maxFrameNs, frameNs));
             if (manual && manualExp) {
@@ -495,6 +498,8 @@ class CamCtl {
                     Long du = res.get(CaptureResult.SENSOR_FRAME_DURATION);
                     Integer is = res.get(CaptureResult.SENSOR_SENSITIVITY);
                     Integer fs = res.get(CaptureResult.FLASH_STATE);
+                    Long sk = res.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW);
+                    if (sk != null) resSkew = sk;
                     if (ex != null) resExp = ex;
                     if (du != null) resDur = du;
                     if (is != null) resIso = is;
@@ -580,6 +585,7 @@ class CamCtl {
                 o.put("frameMs", resDur / 1e6);
                 o.put("iso", resIso);
                 o.put("flash", resFlash);
+                o.put("skewMs", resSkew / 1e6);
                 em.emit("stat", o.toString());
                 statT0 = now;
                 statN = 0;

@@ -927,7 +927,7 @@
     const info = { plaus, symR: R, symC: C };
     // simetría clara: la mayor k con contraste fuerte que además junta la energía
     let kStrong = 0;
-    for (let k = 12; k >= 2; k--) if (R[k] >= 4 && C[k] >= 0.6 && divisorOk(k)) { kStrong = k; break; }
+    for (let k = 12; k >= 2; k--) if (R[k] >= 4 && C[k] >= 0.45 && divisorOk(k)) { kStrong = k; break; }
     if (kStrong) {
       const r = track(kStrong, false);
       if (valid(r)) return pack([r], true, info);
@@ -942,6 +942,13 @@
     const hyps = [];
     for (let k = 1; k <= 6; k++) hyps.push(track(k, false));
     if (kStrong > 6) hyps.push(track(kStrong, false));
+    // una N que no es divisor ni múltiplo de la mejor y sigue mucho peor suele ser un
+    // «fantasma» (lee el armónico N±1 de la mejor): da velocidades falsas N_b/N·f
+    const okH = hyps.filter(valid);
+    if (okH.length > 1) {
+      const b = okH.reduce((x, y) => (y.coherence > x.coherence ? y : x));
+      return pack(okH.filter(h => h === b || b.N % h.N === 0 || h.N % b.N === 0 || h.coherence >= 0.7 * b.coherence), false, info);
+    }
     return pack(hyps, false, info);
   }
 
@@ -961,6 +968,53 @@
       }
     }
     return { size, NR, NA, idx, w };
+  }
+  // Obturador rodante: cada fila (o columna) de la foto se toma un poco más tarde que la
+  // anterior, y lo que gira sale «torcido». Si el giro es f (vueltas/s, con signo) y la
+  // lectura recorre la zona en tau segundos, un punto a distancia u del centro (en el eje
+  // de lectura) quedó registrado con un ángulo corrido kap·u, kap = 2π·f·tau/size.
+  // Esta tabla toma cada ángulo «verdadero» del lugar donde realmente quedó en la foto.
+  function makePolarLUTRS(size, cx, cy, NR, NA, r0, r1, kap, axis) {
+    const M = NR * NA, idx = new Int32Array(M), w = new Float32Array(M * 4);
+    for (let r = 0; r < NR; r++) {
+      const rad = (r0 + (r1 - r0) * (NR > 1 ? r / (NR - 1) : 0)) * size;
+      for (let a = 0; a < NA; a++) {
+        const ac = TAU * a / NA;
+        let ang = ac;
+        for (let it = 0; it < 20; it++) {
+          const u = axis === 'x' ? Math.cos(ang) : Math.sin(ang), du = axis === 'x' ? -Math.sin(ang) : Math.cos(ang);
+          const g = ang - kap * rad * u - ac, dg = 1 - kap * rad * du;
+          if (!(Math.abs(dg) > 1e-6)) break;
+          ang -= g / dg;
+        }
+        const x = Math.min(size - 1.001, Math.max(0, cx + rad * Math.cos(ang)));
+        const y = Math.min(size - 1.001, Math.max(0, cy + rad * Math.sin(ang)));
+        const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, m = r * NA + a;
+        idx[m] = y0 * size + x0;
+        w[4 * m] = (1 - fx) * (1 - fy); w[4 * m + 1] = fx * (1 - fy); w[4 * m + 2] = (1 - fx) * fy; w[4 * m + 3] = fx * fy;
+      }
+    }
+    return { size, NR, NA, idx, w };
+  }
+  // Barrido de obturador rodante: se prueba corregir la torcedura para distintas
+  // velocidades CON SIGNO (sin alias: la torcedura depende de la velocidad real) y se
+  // queda la que deja el giro más rígido (mayor coherencia). Da la medición corregida
+  // (cantidad de aspas bien contada) y una estimación gruesa de la velocidad real.
+  function rsScan(imgs, size, times, opt) {
+    const tau = opt.tau, fmax = opt.fmax, axis = opt.axis || 'x';
+    const meas = (f) => {
+      const m = polarFromImages(imgs, size, times, { trustTimes: opt.trustTimes, rs: { kap: TAU * f * tau / size, axis }, center: opt.center });
+      return { f, coh: m.ok ? m.coherence : 0, m };
+    };
+    const step = (opt.stepDeg || 30) / 360 / tau;
+    const nSt = Math.ceil(fmax / step);
+    const all = [];
+    for (let i = -nSt; i <= nSt; i++) all.push(meas(i * step));
+    let best = all.reduce((x, y) => (y.coh > x.coh ? y : x));
+    // afinar alrededor del mejor
+    for (const df of [-step / 3, step / 3]) { const r = meas(best.f + df); all.push(r); if (r.coh > best.coh) best = r; }
+    const at = (f) => { let b = null; for (const r of all) if (!b || Math.abs(r.f - f) < Math.abs(b.f - f)) b = r; return b.coh; };
+    return { best, coh0: at(0), cohOpp: at(-best.f), n: all.length };
   }
   function findCenter(meanImg, size, r0, r1) {
     const c0 = (size - 1) / 2, NRc = 6, NAc = 48;
@@ -996,6 +1050,15 @@
     }
     const n = imgs.length;
     if (n < 20) return { ok: false, reason: 'pocos cuadros' };
+    // con corrección de obturador rodante: un solo centro (el ya elegido) y tabla corregida
+    if (opt.rs) {
+      const c0 = (size - 1) / 2;
+      const cx = opt.center ? opt.center.x * size : c0, cy = opt.center ? opt.center.y * size : c0;
+      const lut = makePolarLUTRS(size, cx, cy, NR, NA, r0, r1, opt.rs.kap, opt.rs.axis);
+      const m = polarMeasure(imgs.map(im => samplePolar(im, lut)), times, { NA, NR, N: opt.N || 0, trustTimes: opt.trustTimes });
+      m.center = { x: cx / size, y: cy / size, auto: !!(opt.center && opt.center.auto) };
+      return m;
+    }
     const meanImg = new Float32Array(size * size);
     for (const im of imgs) for (let i = 0; i < size * size; i++) meanImg[i] += im[i] / n;
     const c0 = (size - 1) / 2;
@@ -1271,7 +1334,7 @@
     return { ok: true, f: r.f, snr: Q[pj] / med, Q, jLo, jHi, realPeak };
   }
 
-  const api = { preferDirect, basePeriod, steadySegment, combineSets, rotCandidates, mainsMotorAllowed, polarFromImages, findCenter, makePolarLUTAt, makePolarLUT, samplePolar, polarMeasure, solvePolar, MIN_APPARENT, vibAnalyze, aliasOf, looksLikeFlicker, harmonicEnergy, refineFreq, pdmEval, pdmOptimize, pdmScore, idealizeTimes, prepare, spectrum, measureWindow, solveMulti, distinctRates, fft, powerSpectrum, audioPeak, median };
+  const api = { rsScan, makePolarLUTRS, preferDirect, basePeriod, steadySegment, combineSets, rotCandidates, mainsMotorAllowed, polarFromImages, findCenter, makePolarLUTAt, makePolarLUT, samplePolar, polarMeasure, solvePolar, MIN_APPARENT, vibAnalyze, aliasOf, looksLikeFlicker, harmonicEnergy, refineFreq, pdmEval, pdmOptimize, pdmScore, idealizeTimes, prepare, spectrum, measureWindow, solveMulti, distinctRates, fft, powerSpectrum, audioPeak, median };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPMEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
