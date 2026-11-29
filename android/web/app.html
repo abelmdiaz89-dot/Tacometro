@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tacómetro</title>
+<style>
+:root{--bg:#0e1013;--card:#171a1f;--card2:#21252c;--line:#2b3038;--txt:#f2f4f7;--mut:#8d95a1;--acc:#f2c200;--ok:#41d17e;--warn:#ffa24a;--bad:#ff6363;--stop:#ff6b3d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:Roboto,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.app{display:flex;flex-direction:column;height:100%;padding:8px 14px 12px;gap:10px}
+header{display:flex;align-items:center;gap:8px}
+header h1{flex:1;margin:0;font:600 18px/1 Roboto,sans-serif;letter-spacing:.2px}
+header h1 span{color:var(--acc)}
+.ib{width:42px;height:42px;border-radius:13px;border:0;background:var(--card);display:grid;place-items:center}
+.ib svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.read{background:var(--card);border-radius:22px;padding:12px 16px 12px}
+.num{display:flex;align-items:baseline;justify-content:center;gap:8px}
+#rpm{font-family:"sans-serif-condensed","Roboto Condensed",Roboto,sans-serif;font-weight:700;font-size:80px;line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+#rpm.dim{color:#545b66}
+.unit{font:700 18px Roboto,sans-serif;color:var(--mut)}
+.meta{display:flex;justify-content:center;gap:12px;color:var(--mut);font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+#status{font-size:14.5px;line-height:1.35;margin-top:8px;text-align:center;min-height:40px}
+#status.ok{color:var(--ok)} #status.warn{color:var(--warn)} #status.bad{color:var(--bad)}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:8px;overflow:hidden}
+#prog{height:100%;width:0;background:var(--acc);transition:width .25s linear}
+#cands{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#cands:not(:empty){margin-top:10px}
+#cands button{border:1px solid var(--line);background:var(--card2);border-radius:999px;padding:8px 12px;font-size:14px;font-variant-numeric:tabular-nums}
+.view{flex:1;position:relative;border-radius:22px;overflow:hidden;min-height:160px;background:transparent}
+.ph{position:absolute;inset:0;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--mut);text-align:center;padding:24px;font-size:14.5px;line-height:1.4}
+.ph svg{width:46px;height:46px;stroke:#4b525d;fill:none;stroke-width:1.6}
+.live .ph{display:none}
+#ov{position:absolute;inset:0;width:100%;height:100%}
+.pill{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.5);border-radius:999px;padding:5px 10px;font-size:12px;color:#dfe3e8;font-variant-numeric:tabular-nums;display:none}
+.live .pill{display:block}
+.vt{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:6px;align-items:center}
+.vt button{border:0;border-radius:999px;padding:8px 13px;background:rgba(0,0,0,.5);color:#fff;font-size:14px}
+.vt button[aria-pressed=true]{background:var(--acc);color:#111;font-weight:600}
+.vt .sp{flex:1}
+#torch{width:40px;height:40px;padding:0;display:grid;place-items:center}
+#torch svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linejoin:round}
+.ctl{display:grid;grid-template-columns:1fr 76px;gap:10px}
+#go{height:62px;border-radius:19px;border:0;background:var(--acc);color:#111;font:700 21px Roboto,sans-serif;letter-spacing:.3px}
+#go.on{background:var(--stop);color:#fff}
+#strobeBtn{height:62px;border-radius:19px;border:0;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+#strobeBtn span{font-size:11px;color:var(--mut)}
+#strobeBtn svg{width:26px;height:26px;stroke:var(--acc);fill:none;stroke-width:2;stroke-linejoin:round}
+/* paneles */
+.sheet{position:fixed;inset:0;background:var(--bg);z-index:10;display:flex;flex-direction:column;transform:translateY(102%);transition:transform .22s ease;visibility:hidden}
+.sheet.open{transform:none;visibility:visible}
+.sh{display:flex;align-items:center;gap:8px;padding:10px 14px}
+.sh h2{flex:1;margin:0;font:600 19px Roboto,sans-serif}
+.sb{flex:1;overflow:auto;padding:4px 16px 24px}
+.grp{background:var(--card);border-radius:18px;padding:14px 14px;margin-bottom:12px}
+.grp h3{margin:0 0 4px;font:600 15px Roboto,sans-serif}
+.grp p{margin:4px 0 10px;color:var(--mut);font-size:13.5px;line-height:1.4}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1;min-width:64px;border:1px solid var(--line);background:var(--card2);border-radius:12px;padding:10px 8px;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+input[type=number]{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:11px 12px;font-size:16px}
+.row{display:flex;gap:8px;align-items:center}
+.small{font-size:12.5px;color:var(--mut);line-height:1.45}
+.log{list-style:none;margin:0;padding:0}
+.log li{display:flex;justify-content:space-between;align-items:baseline;padding:12px 4px;border-bottom:1px solid var(--line)}
+.log b{font:700 24px "sans-serif-condensed",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+.log span{color:var(--mut);font-size:13px;text-align:right}
+.empty{color:var(--mut);text-align:center;padding:30px 0}
+.btn{width:100%;border:0;border-radius:14px;padding:13px;background:var(--card2);font-size:15px}
+.btn.pri{background:var(--acc);color:#111;font-weight:700}
+.btn.dng{background:transparent;color:var(--bad);border:1px solid #4a2a2a}
+/* estroboscopio */
+.sfreq{text-align:center;padding:8px 0 2px}
+#sFpm{font:700 76px/1 "sans-serif-condensed",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+.sfreq .unit{display:block;margin-top:4px}
+#sHz{color:var(--mut);font-size:14px;margin-top:4px;font-variant-numeric:tabular-nums}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.keys button{border:0;background:var(--card2);border-radius:14px;padding:15px 0;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+#sGo{height:58px;font-size:19px}
+#sGo.on{background:var(--stop);color:#fff}
+#sStat{text-align:center;min-height:20px;margin:10px 0;font-size:13.5px;color:var(--mut)}
+#sStat.warn{color:var(--warn)}
+input[type=range]{width:100%;accent-color:var(--acc);height:34px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Tacómetro <span>RPM</span></h1>
+    <button class="ib" id="logBtn" aria-label="Lecturas guardadas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+    <button class="ib" id="setBtn" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </header>
+
+  <section class="read" aria-live="polite">
+    <div class="num"><span id="rpm" class="dim">----</span><span class="unit">RPM</span></div>
+    <div class="meta"><span id="hz">—</span><span id="sig"></span></div>
+    <div id="status" class="info">Apuntá la cruz al centro del eje y tocá «Medir».</div>
+    <div class="bar"><div id="prog"></div></div>
+    <div id="cands"></div>
+  </section>
+
+  <section class="view" id="view">
+    <div class="ph" id="ph">
+      <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><circle cx="24" cy="24" r="3"/><path d="M24 7v6M24 35v6M7 24h6M35 24h6"/></svg>
+      <div id="phTxt">El círculo tiene que abarcar lo que gira (aspas, chaveta, rayos). La cruz va en el centro del eje.</div>
+    </div>
+    <canvas id="ov"></canvas>
+    <div class="pill" id="pill">—</div>
+    <div class="vt">
+      <button data-z="0.3">Chica</button>
+      <button data-z="0.5">Media</button>
+      <button data-z="0.8">Grande</button>
+      <button id="zCenter">Centrar</button>
+      <span class="sp"></span>
+      <button id="torch" aria-label="Linterna" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 3h10v4l-3 4v10h-4V11L7 7z"/><path d="M12 14v2"/></svg></button>
+    </div>
+  </section>
+
+  <div class="ctl">
+    <button id="go">Medir</button>
+    <button id="strobeBtn" aria-label="Estroboscopio con flash"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span>Estrobo</span></button>
+  </div>
+</div>
+
+<!-- Estroboscopio -->
+<div class="sheet" id="shStrobe" role="dialog" aria-label="Estroboscopio">
+  <div class="sh"><h2>Estroboscopio con flash</h2><button class="ib" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sb">
+    <div class="sfreq"><div id="sFpm">1.500</div><span class="unit">destellos por minuto</span><div id="sHz">25,00 por segundo</div></div>
+    <input type="range" id="sFine" min="-50" max="50" value="0" step="1" aria-label="Ajuste fino">
+    <div class="keys">
+      <button data-k="half">÷ 2</button><button data-k="-10">− 10</button><button data-k="+10">+ 10</button>
+      <button data-k="double">× 2</button><button data-k="-1">− 1</button><button data-k="+1">+ 1</button>
+    </div>
+    <button class="btn pri" id="sGo">Encender</button>
+    <div id="sStat"></div>
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn" id="sUse">Usar la última medición</button>
+      <button class="btn" id="sSave">Guardar este valor</button>
+    </div>
+    <div class="grp">
+      <h3>Cómo se usa</h3>
+      <p>Apuntá el flash a lo que gira, con poca luz alrededor. Mové la barra o los botones hasta que se vea <b>quieto</b>.</p>
+      <p>• Si se ve quieto con <b>una sola imagen</b>, las RPM son los destellos por minuto… o un múltiplo: tocá «× 2». Si con × 2 se ve <b>doble</b>, la correcta era la anterior.<br>• Con aspas iguales, pegá un trozo de cinta en una sola aspa para no confundirte.<br>• Con la medición de la cámara, «Usar la última medición» deja el flash listo para comprobarla.</p>
+      <p class="small">El flash de cada teléfono tiene un límite: abajo se muestra cuántos destellos por segundo logra de verdad el tuyo.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Ajustes -->
+<div class="sheet" id="shSet" role="dialog" aria-label="Ajustes">
+  <div class="sh"><h2>Ajustes</h2><button class="ib" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sb">
+    <div class="grp">
+      <h3>RPM máximas</h3>
+      <p>La velocidad más alta que podría tener. Si no sabés, dejá 3.000.</p>
+      <div class="seg" id="maxSeg"><button data-v="1500">1.500</button><button data-v="3000">3.000</button><button data-v="6000">6.000</button></div>
+    </div>
+    <div class="grp">
+      <h3>RPM aproximadas <span class="small">(opcional)</span></h3>
+      <p>Si sabés más o menos cuánto gira (dato de chapa), la app busca solo alrededor de ese valor y termina antes. Vacío = no sé.</p>
+      <div class="row"><input type="number" id="approx" inputmode="numeric" placeholder="No sé" min="30" max="30000"></div>
+      <div class="seg" id="tolSeg" style="margin-top:8px"><button data-v="0.05">± 5 %</button><button data-v="0.1">± 10 %</button><button data-v="0.2">± 20 %</button></div>
+    </div>
+    <div class="grp">
+      <h3>Sentido de giro <span class="small">(visto desde el teléfono)</span></h3>
+      <p>Ayuda a descartar opciones. Si no sabés, dejá «No sé».</p>
+      <div class="seg" id="dirSeg"><button data-v="0">No sé</button><button data-v="1">Horario</button><button data-v="-1">Antihorario</button></div>
+    </div>
+    <div class="grp">
+      <h3>Duración de cada toma</h3>
+      <p>Más largo = más preciso, pero tarda más.</p>
+      <div class="seg" id="winSeg"><button data-v="3">3 s</button><button data-v="4">4 s</button><button data-v="6">6 s</button></div>
+    </div>
+    <div class="grp">
+      <h3>Exposición</h3>
+      <p>«Corta» toma fotos de ~1 ms con linterna: congela el giro como un destello. Recomendado.</p>
+      <div class="seg" id="expSeg"><button data-v="short">Corta</button><button data-v="auto">Automática</button></div>
+    </div>
+    <div class="grp">
+      <h3>Tu cámara</h3>
+      <p class="small" id="camInfo">—</p>
+    </div>
+    <p class="small" style="text-align:center">Tacómetro estroboscópico · versión <span id="ver">1.0</span></p>
+  </div>
+</div>
+
+<!-- Lecturas -->
+<div class="sheet" id="shLog" role="dialog" aria-label="Lecturas guardadas">
+  <div class="sh"><h2>Lecturas guardadas</h2><button class="ib" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sb">
+    <ul class="log" id="logList"></ul>
+    <div style="margin-top:16px"><button class="btn dng" id="logClear">Borrar todas</button></div>
+  </div>
+</div>
+
+<script id="engine">/*ENGINE*/</script>
+<script>
+{
+'use strict';
+const $ = (id) => document.getElementById(id);
+const E = window.RPMEngine;
+const N = window.Native;
+const ui = { rpm: $('rpm'), hz: $('hz'), sig: $('sig'), status: $('status'), cands: $('cands'), prog: $('prog') };
+
+// ---------- Ajustes ----------
+const S = { v: 1, maxRpm: 3000, approx: 0, tol: 0.05, dir: 0, win: 4, exp: 'short', torch: true, roi: { x: 0.5, y: 0.5, s: 0.8 }, fpm: 1500, log: [] };
+try { Object.assign(S, JSON.parse(localStorage.getItem('tacometro') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('tacometro', JSON.stringify(S)); } catch (e) {} };
+if (![1500, 3000, 6000].includes(+S.maxRpm)) S.maxRpm = 3000;
+if (!(S.approx >= 30)) S.approx = 0;
+if (![0.05, 0.1, 0.2].includes(+S.tol)) S.tol = 0.05;
+if (![0, 1, -1].includes(S.dir)) S.dir = 0;
+if (![3, 4, 6].includes(+S.win)) S.win = 4;
+if (!['short', 'auto'].includes(S.exp)) S.exp = 'short';
+if (!S.roi || !(S.roi.x >= 0 && S.roi.x <= 1 && S.roi.y >= 0 && S.roi.y <= 1) || ![0.3, 0.5, 0.8].includes(S.roi.s)) S.roi = { x: 0.5, y: 0.5, s: 0.8 };
+if (!(S.fpm >= 30 && S.fpm <= 30000)) S.fpm = 1500;
+if (!Array.isArray(S.log)) S.log = [];
+
+const fmt = (x, d = 0) => x.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtR = (r) => fmt(r, r < 100 ? 1 : 0);
+const toRpm = (f) => f * 60;
+function bandHz(minHz) {
+  if (S.approx > 0) return [S.approx * (1 - S.tol) / 60, S.approx * (1 + S.tol) / 60];
+  return [minHz, S.maxRpm / 60 * 1.03];
+}
+function setStatus(text, cls) { ui.status.textContent = text; ui.status.className = cls || 'info'; }
+
+// ---------- Info del teléfono ----------
+let INFO = { ok: false };
+try { INFO = JSON.parse(N.info()); } catch (e) { INFO = { ok: false, error: 'Sin acceso a la cámara' }; }
+try { $('ver').textContent = N.version(); } catch (e) {}
+function camInfoText() {
+  if (!INFO.ok) return INFO.error || 'No se pudo leer la cámara.';
+  const parts = [INFO.model || 'Teléfono'];
+  parts.push(INFO.manual ? 'Control manual de cuadros/s y exposición: sí' : 'Control manual: no (se usan los cuadros/s que ofrece la cámara)');
+  parts.push('Cuadros por segundo: hasta ' + fmt(INFO.fpsMax || 30, 0));
+  if (INFO.manual) parts.push('Exposición: ' + fmt(INFO.expMin, 3) + ' a ' + fmt(INFO.expMax, 0) + ' ms · ISO ' + INFO.isoMin + '–' + INFO.isoMax);
+  parts.push('Flash: ' + (INFO.torch ? 'sí' : 'no'));
+  return parts.join(' · ');
+}
+$('camInfo').textContent = camInfoText();
+
+// ---------- Cálculo pesado en un Worker ----------
+const workerSrc = $('engine').textContent + `
+;(function(){
+  const E = self.RPMEngine;
+  self.onmessage = (ev) => {
+    const d = ev.data; let out;
+    try {
+      if (d.type === 'polar') {
+        const imgs = []; for (let i = 0; i < d.n; i++) imgs.push(d.buf.subarray(i * d.S2, (i + 1) * d.S2));
+        const m = E.polarFromImages(imgs, d.size, d.times, d.opt || {});
+        const slimH = (h) => ({ ok:h.ok, fa:h.fa, sigma:h.sigma, q:h.q, validFrac:h.validFrac, fs:h.fs, coherence:h.coherence, cyclesPerFrame:h.cyclesPerFrame, N:h.N });
+        out = { ok:m.ok, reason:m.reason, fa:m.fa, sigma:m.sigma, q:m.q, validFrac:m.validFrac, fs:m.fs, T:m.T, n:m.n, coherence:m.coherence, cyclesPerFrame:m.cyclesPerFrame, center:m.center, N:m.N, symSure:m.symSure, hyps:(m.hyps||[]).map(slimH) };
+      } else out = { ok:true };
+    } catch (e) { out = { ok:false, reason: String(e && e.message || e) }; }
+    self.postMessage({ id: d.id, out });
+  };
+})();`;
+let worker = null, jobId = 0;
+const pending = new Map();
+try {
+  worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+  worker.onmessage = (ev) => { const p = pending.get(ev.data.id); if (p) { pending.delete(ev.data.id); p(ev.data.out); } };
+  worker.onerror = () => { worker = null; for (const [, res] of pending) res({ ok: false, reason: 'error de cálculo' }); pending.clear(); };
+} catch (e) { worker = null; }
+function job(msg, transfer) {
+  if (worker) return new Promise((res) => { const id = ++jobId; pending.set(id, res); msg.id = id; worker.postMessage(msg, transfer || []); });
+  return new Promise((res) => setTimeout(() => {
+    try {
+      if (msg.type === 'polar') {
+        const imgs = []; for (let i = 0; i < msg.n; i++) imgs.push(msg.buf.subarray(i * msg.S2, (i + 1) * msg.S2));
+        res(E.polarFromImages(imgs, msg.size, msg.times, msg.opt || {}));
+      } else res({ ok: true });
+    } catch (e) { res({ ok: false, reason: String(e) }); }
+  }, 0));
+}
+
+// ---------- Eventos del teléfono ----------
+let openWait = null;
+window.__nat = (ev, d) => {
+  if (ev === 'opened') { if (openWait) { openWait.res(d); openWait = null; } return; }
+  if (ev === 'error') {
+    if (openWait) { openWait.rej(d); openWait = null; return; }
+    if (running) { stop(); setStatus(errText(d), 'bad'); }
+    return;
+  }
+  if (ev === 'warn') { DBG.push({ k: 'warn', d }); return; }
+  if (ev === 'stat') { CAM.stat = d; showPill(); return; }
+  if (ev === 'paused') { if (running) { stop(); setStatus('Medición detenida al salir de la app. Tocá «Medir» para seguir.', 'info'); } strobeOff(true); return; }
+  if (ev === 'strobe') { onStrobeStat(d); return; }
+};
+function errText(d) {
+  const c = d && d.code;
+  if (c === 'perm') return 'Sin permiso de cámara. Aceptalo cuando te lo pida, o activalo en Ajustes del teléfono › Apps › Tacómetro › Permisos.';
+  if (c === 'disc') return 'Otra app tomó la cámara. Cerrala y tocá «Medir».';
+  return (d && d.msg) || 'No se pudo usar la cámara.';
+}
+
+// ---------- Estado de medición ----------
+let running = false, runGen = 0;
+const DBG = [];
+let shown = null, history = [], held = false;
+const CAM = {
+  rates: [], rateIdx: 0, active: 3, polar: new Map(), imgs: [], times: [], lastT: -1, settleUntil: 0, epoch: 0, busy: false,
+  exp: 1, iso: 800, lum: null, stat: null, pick: 0, solved: false, lastUnique: 0, lastAmb: false, detN: 0, polarCenter: null, polarSig: null,
+  pullT: 0, maintT: 0, fsGuess: 0, rateFail: new Set(), lastChange: 0
+};
+const alive = (g) => g === runGen && running;
+const SIZE = 128, S2 = SIZE * SIZE;
+
+function resetReadout() {
+  ui.rpm.textContent = '----'; ui.rpm.classList.add('dim'); ui.hz.textContent = '—'; ui.sig.textContent = '';
+  ui.cands.innerHTML = ''; delete ui.cands.dataset.key; ui.prog.style.width = '0%'; history = []; shown = null;
+}
+function showReading(f, opts) {
+  opts = opts || {};
+  const rpm = toRpm(f);
+  ui.rpm.textContent = fmtR(rpm);
+  ui.rpm.classList.toggle('dim', !opts.final);
+  if (!opts.keepHz) ui.hz.textContent = fmt(f, 2) + ' vueltas/s';
+  shown = { rpm, f, final: !!opts.final };
+  if (opts.final) {
+    history.push(rpm); if (history.length > 4) history.shift();
+    const lo = Math.min(...history), hi = Math.max(...history);
+    if (history.length >= 2 && (hi - lo) / hi < 0.005) {
+      setStatus('Estable ✓ (varía ' + fmtR((hi - lo) / 2) + ' RPM)', 'ok');
+      if (history.length >= 3 && running) setTimeout(() => finishMeasurement(rpm, opts.how), 0);
+    } else setStatus(opts.msg || 'Confirmado. Verificando que se mantenga…', 'ok');
+  } else if (opts.msg) setStatus(opts.msg, 'info');
+}
+function showUndecided() {
+  ui.rpm.textContent = '----'; ui.rpm.classList.add('dim'); ui.hz.textContent = 'varias opciones'; shown = null;
+}
+function showCands(list) {
+  const show = list.slice(0, 8);
+  const key = show.map(f => Math.round(toRpm(f))).join(',');
+  if (ui.cands.dataset.key === key && ui.cands.children.length) return;
+  ui.cands.dataset.key = key;
+  ui.cands.innerHTML = '';
+  for (const f of show) {
+    const b = document.createElement('button');
+    b.textContent = fmtR(toRpm(f));
+    b.addEventListener('click', () => {
+      // elegir una opción: queda como lectura y se puede comprobar con el flash
+      history = []; CAM.pick = f;
+      ui.cands.innerHTML = ''; delete ui.cands.dataset.key;
+      showReading(f, { final: true, msg: 'Elegiste ' + b.textContent + ' RPM. Podés comprobarlo con «Estrobo».' });
+    });
+    ui.cands.appendChild(b);
+  }
+  if (list.length > show.length) { const s = document.createElement('span'); s.className = 'small'; s.textContent = '+' + (list.length - show.length) + ' más'; ui.cands.appendChild(s); }
+}
+
+// ---------- Cámara ----------
+// Cada cuadro de la cámara es un «destello». Con un solo ritmo de destellos hay varias
+// velocidades que se ven igual (efecto estroboscópico); con 2 o 3 ritmos distintos
+// solo la velocidad real coincide con todos. Por eso la app cambia sola los cuadros/s.
+function planRates() {
+  const fmax = Math.min(60, INFO.fpsMax || 30), fmin = Math.max(8, INFO.fpsMin || 5);
+  let r = [];
+  if (INFO.manual && S.exp === 'short') {
+    // ritmos «incómodos» entre sí: casi nunca coinciden dos velocidades falsas
+    const base = fmax >= 29 ? Math.min(fmax, 30.0) : fmax;
+    r = [base, base * 0.837, base * 0.713, base * 0.607, base * 0.523];
+    if (fmax >= 55) r.unshift(Math.min(60, fmax));
+    r = r.map(x => Math.round(x * 100) / 100).filter(x => x >= fmin);
+  } else {
+    // sin control manual: los rangos fijos que ofrece la cámara (p. ej. 30, 24, 20, 15)
+    const fixed = (INFO.ranges || []).filter(q => q[0] === q[1]).map(q => q[1]);
+    const ups = (INFO.ranges || []).map(q => q[1]);
+    r = [...new Set([...fixed, ...ups])].filter(x => x >= fmin && x <= 60).sort((a, b) => b - a);
+    if (!r.length) r = [30];
+  }
+  return r;
+}
+function curCfg() {
+  const fps = CAM.rates[CAM.rateIdx] || 30;
+  return { fps, expMs: CAM.exp, iso: CAM.iso, torch: !!(S.torch && INFO.torch), manualExp: S.exp === 'short', roi: S.roi };
+}
+function configure() { try { N.configure(JSON.stringify(curCfg())); } catch (e) {} }
+
+function openCam(g) {
+  return new Promise((res, rej) => {
+    openWait = { res, rej };
+    try { N.start(JSON.stringify(curCfg())); } catch (e) { openWait = null; rej({ msg: 'No se pudo usar la cámara.' }); }
+    setTimeout(() => { if (openWait && openWait.res === res) { openWait = null; rej({ msg: 'La cámara no respondió. Tocá «Medir» de nuevo.' }); } }, 12000);
+  });
+}
+
+async function start() {
+  if (!INFO.ok) { setStatus(INFO.error || 'No encontré la cámara.', 'bad'); return; }
+  resetReadout();
+  Object.assign(CAM, { polar: new Map(), imgs: [], times: [], lastT: -1, busy: false, pick: 0, solved: false, lastUnique: 0, lastAmb: false, detN: 0,
+    polarCenter: null, polarSig: null, lum: null, stat: null, fsGuess: 0, rateFail: new Set(), active: 3, nSolves: 0, lightOK: false, lightT0: 0 });
+  CAM.rates = planRates(); CAM.rateIdx = 0;
+  CAM.exp = 1.0;
+  CAM.iso = INFO.isoMax ? Math.min(INFO.isoMax, Math.max(INFO.isoMin || 100, 800)) : 800;
+  running = true;
+  const g = ++runGen;
+  $('go').textContent = 'Detener'; $('go').classList.add('on');
+  setStatus('Abriendo la cámara…', 'info');
+  try {
+    await openCam(g);
+  } catch (d) {
+    if (g !== runGen) return;
+    running = false; $('go').textContent = 'Medir'; $('go').classList.remove('on');
+    setStatus(errText(d), 'bad');
+    return;
+  }
+  if (!alive(g)) { try { N.stop(); } catch (e) {} return; }
+  try { N.keepOn(true); } catch (e) {}
+  $('view').classList.add('live');
+  syncRect();
+  CAM.lightT0 = performance.now();
+  newWindow(0.8);
+  setStatus(S.exp === 'short' && INFO.manual ? 'Ajustando la luz…' : 'Midiendo… mantené el teléfono quieto.', 'info');
+  pull();
+  clearInterval(CAM.maintT); CAM.maintT = setInterval(maintenance, 500);
+}
+
+function stop() {
+  running = false; runGen++;
+  if (openWait) { openWait = null; }
+  try { N.stop(); N.keepOn(false); } catch (e) {}
+  cancelAnimationFrame(CAM.pullT); clearInterval(CAM.maintT);
+  $('view').classList.remove('live');
+  pending.clear();
+  $('go').textContent = 'Medir'; $('go').classList.remove('on');
+  ui.prog.style.width = '0%';
+  drawOverlay();
+  if (shown && shown.final) setStatus('Detenido. Última lectura: ' + fmtR(shown.rpm) + ' RPM.', 'info');
+  else setStatus('Detenido.', 'info');
+}
+
+function finishMeasurement(rpm, how) {
+  if (!running) return;
+  stop();
+  S.log.unshift({ rpm, t: Date.now(), how: how || 'cámara' }); S.log = S.log.slice(0, 100); save(); renderLog();
+  ui.rpm.textContent = fmtR(rpm); ui.rpm.classList.remove('dim');
+  ui.cands.innerHTML = '';
+  setStatus('✓ Medición terminada: ' + fmtR(rpm) + ' RPM. Quedó guardada.', 'ok');
+  try { N.vibrate(150); } catch (e) {}
+}
+$('go').addEventListener('click', () => running ? stop() : start());
+
+function newWindow(settle) {
+  CAM.epoch++;
+  CAM.imgs = []; CAM.times = [];
+  CAM.settleUntil = performance.now() / 1000 + settle;
+}
+
+// lectura de cuadros que manda el teléfono (128×128 grises + hora exacta del sensor)
+function b64ToBytes(s) {
+  const bin = atob(s), n = bin.length, out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function pull() {
+  if (!running) return;
+  let s = '';
+  try { s = N.takeFrames(); } catch (e) {}
+  if (s) {
+    const b = b64ToBytes(s), rec = 8 + S2;
+    const dv = new DataView(b.buffer);
+    for (let o = 0; o + rec <= b.length; o += rec) onFrame(dv.getFloat64(o, true), b.slice(o + 8, o + rec));
+    if (++CAM.nOv % 4 === 0) drawOverlay();
+  }
+  CAM.pullT = requestAnimationFrame(pull);
+}
+
+function onFrame(t, img) {
+  if (!running || !(t > CAM.lastT)) return;
+  CAM.lastT = t;
+  let ls = 0;
+  for (let i = 0; i < S2; i += 7) ls += img[i];
+  const lm = ls / Math.ceil(S2 / 7);
+  CAM.lum = CAM.lum == null ? lm : CAM.lum * 0.85 + lm * 0.15;
+  if (performance.now() / 1000 < CAM.settleUntil || !CAM.lightOK) { updateProgress(); return; }
+  CAM.imgs.push(img); CAM.times.push(t);
+  updateProgress();
+  const span = t - CAM.times[0];
+  if (!CAM.busy && span >= S.win) finishWindow();
+  else if (!CAM.nSolves && !CAM.busy) setStatus('Midiendo a ' + fmt(CAM.rates[CAM.rateIdx], 1) + ' cuadros/s… ' + Math.max(1, Math.ceil(S.win - span)) + ' s', 'info');
+}
+
+function updateProgress() {
+  const span = CAM.times.length ? CAM.times[CAM.times.length - 1] - CAM.times[0] : 0;
+  ui.prog.style.width = Math.min(100, 100 * span / S.win) + '%';
+}
+
+// luz: con exposición corta la imagen tiene que quedar clara pero sin quemarse
+function maintenance() {
+  if (!running) return;
+  const L = CAM.lum;
+  if (L == null) return;
+  if (!(INFO.manual && S.exp === 'short')) { if (!CAM.lightOK) CAM.lightOK = true; return; }
+  const fps = CAM.rates[CAM.rateIdx] || 30;
+  const expCap = Math.min(8, 0.8 * 1000 / fps, INFO.expMax || 8), expMin = Math.max(0.25, INFO.expMin || 0.05);
+  const isoCap = Math.min(INFO.isoMax || 3200, 3200), isoMin = Math.max(INFO.isoMin || 100, 100);
+  if (performance.now() - CAM.lastChange < 900) return;
+  let changed = false;
+  if (L < 55) {
+    if (CAM.iso < isoCap * 0.99) { CAM.iso = Math.min(isoCap, CAM.iso * 1.6); changed = true; }
+    else if (CAM.exp < expCap * 0.99) { CAM.exp = Math.min(expCap, CAM.exp * 1.6); changed = true; }
+  } else if (L > 195) {
+    if (CAM.exp > expMin * 1.01) { CAM.exp = Math.max(expMin, CAM.exp / 1.6); changed = true; }
+    else if (CAM.iso > isoMin * 1.01) { CAM.iso = Math.max(isoMin, CAM.iso / 1.6); changed = true; }
+  }
+  if (changed) {
+    CAM.lastChange = performance.now(); CAM.lum = null;
+    configure();
+    newWindow(0.35);
+    return;
+  }
+  if (!CAM.lightOK) {
+    CAM.lightOK = true;
+    setStatus('Midiendo… mantené el teléfono quieto.', 'info');
+    newWindow(0);
+  }
+  if (L < 30 && CAM.exp >= expCap * 0.99 && !CAM.solved) setStatus('Muy oscuro. Prendé la linterna, acercate o sumá luz.', 'warn');
+}
+
+function showPill() {
+  const d = CAM.stat; if (!d) return;
+  const p = [];
+  if (d.fps) p.push(fmt(d.fps, 1) + ' cuadros/s');
+  if (d.expMs) p.push(fmt(d.expMs, d.expMs < 10 ? 1 : 0) + ' ms');
+  if (d.iso) p.push('ISO ' + d.iso);
+  $('pill').textContent = p.join(' · ') || '—';
+}
+
+async function finishWindow() {
+  CAM.busy = true;
+  try { await finishWindowInner(); } finally { CAM.busy = false; }
+}
+async function finishWindowInner() {
+  const ep = CAM.epoch;
+  const n = CAM.imgs.length, buf = new Uint8Array(n * S2);
+  for (let i = 0; i < n; i++) buf.set(CAM.imgs[i], i * S2);
+  const times = Float64Array.from(CAM.times);
+  CAM.imgs = []; CAM.times = [];
+  const pm = await job({ type: 'polar', buf, n, S2, size: SIZE, times, opt: { N: 0, trustTimes: true } }, [buf.buffer]);
+  if (!running || ep !== CAM.epoch) return;
+  DBG.push({ k: 'polar', ok: pm.ok, N: pm.N, fa: pm.fa && +pm.fa.toFixed(3), coh: pm.coherence && +pm.coherence.toFixed(2), fs: pm.fs && +pm.fs.toFixed(2), r: pm.reason });
+  if (DBG.length > 80) DBG.splice(0, DBG.length - 80);
+  const want = CAM.rates[CAM.rateIdx];
+  if (pm.fs) {
+    CAM.fsGuess = pm.fs;
+    // ¿la cámara aceptó el ritmo pedido?
+    if (want && Math.abs(pm.fs - want) / want > 0.03 && CAM.rateIdx > 0) CAM.rateFail.add(CAM.rateIdx);
+  }
+  const key = pm.fs ? Math.round(pm.fs * 4) / 4 : 'x';
+  if (pm.ok) {
+    pm.t = performance.now(); CAM.polar.set(key, pm); CAM.polarCenter = pm.center;
+    CAM.detN = pm.symSure ? (pm.N || 1) : 0;
+    CAM.polarSig = pm.coherence >= 0.45 ? 'buena' : pm.coherence >= 0.2 ? 'regular' : 'débil';
+    ui.sig.textContent = 'señal ' + CAM.polarSig;
+  } else { CAM.polar.delete(key); CAM.polarSig = null; ui.sig.textContent = 'sin seguimiento'; }
+  drawOverlay();
+  solveNow();
+  nextRate();
+}
+
+const MSG_QUIETO = 'Lo que está en el círculo no gira (o va justo al ritmo de la cámara). En ventiladores el logo del centro NO gira: usá «Grande» para tomar las aspas. Probando otro ritmo…';
+const MSG_NOSIGUE = 'Todavía no logro seguir el giro. Que el círculo abarque lo que gira, apoyá el teléfono y dale buena luz.';
+function solveNow() {
+  CAM.nSolves = (CAM.nSolves || 0) + 1;
+  const nowP = performance.now();
+  for (const [k, v] of CAM.polar) if (nowP - v.t > 45000) CAM.polar.delete(k);
+  const pms = [...CAM.polar.values()];
+  if (!pms.length) {
+    CAM.solved = false; CAM.lastUnique = 0;
+    if (!held) { showUndecided(); ui.hz.textContent = '—'; ui.cands.innerHTML = ''; }
+    setStatus(MSG_NOSIGUE, 'warn');
+    return;
+  }
+  const [pLo, pHi] = bandHz(0.6);
+  const pr = E.solvePolar(pms, pLo, pHi, S.dir);
+  DBG.push({ k: 'solve', ok: pr.ok, f: pr.f && +(pr.f * 60).toFixed(1), amb: pr.ambiguous, c: pr.candidates && pr.candidates.slice(0, 12).map(c => Math.round(c * 60)).join(','), r: pr.reason });
+  usePolarResult(pr);
+}
+
+function usePolarResult(pr) {
+  if (!pr.ok) {
+    CAM.solved = false; CAM.lastUnique = 0; ui.cands.innerHTML = ''; delete ui.cands.dataset.key;
+    showUndecided(); ui.hz.textContent = '—';
+    setStatus(pr.reason === 'quieto' ? MSG_QUIETO : pr.reason === 'sin pico en el rango' ? 'Veo el giro, pero ninguna velocidad posible cae cerca de las RPM aproximadas que cargaste. Revisá ese valor en Ajustes.' : MSG_NOSIGUE, 'warn');
+    return;
+  }
+  const nRates = pr.nRates || 1;
+  CAM.lastAmb = !!pr.ambiguous;
+  if (!pr.ambiguous) {
+    ui.cands.innerHTML = ''; delete ui.cands.dataset.key;
+    const prev = CAM.lastUnique;
+    CAM.lastUnique = pr.f;
+    const unc = Math.max(pr.unc || 0, 1e-6);
+    ui.hz.textContent = fmt(pr.f, 2) + ' vueltas/s · ±' + fmt(toRpm(2 * unc), toRpm(2 * unc) < 10 ? 1 : 0) + ' RPM';
+    const precise = 2 * unc / pr.f < 0.005 || toRpm(2 * unc) < 2;
+    if (prev && Math.abs(prev - pr.f) < Math.max(3 * unc, 0.001 * pr.f) && precise) {
+      CAM.solved = true;
+      showReading(pr.f, { final: true, keepHz: true, how: 'cámara', msg: 'Confirmado' + (nRates >= 2 ? ' con ' + nRates + ' ritmos de cámara' : '') + (CAM.detN > 1 ? ' (dibujo repetido ×' + CAM.detN + ')' : '') + '.' });
+    } else {
+      CAM.solved = false;
+      showReading(pr.f, { keepHz: true, msg: !precise ? 'Siguiendo el giro, pero todavía impreciso. Apoyá el teléfono y dale más luz.' : 'Siguiendo el giro… verificando con otra toma.' });
+    }
+    return;
+  }
+  CAM.solved = false; CAM.lastUnique = 0;
+  const pick = CAM.pick && pr.candidates.find(c => Math.abs(c - CAM.pick) / CAM.pick < 0.005);
+  if (pick) { showReading(pick, { final: true, how: 'elegida', msg: 'Según tu elección (sigue habiendo otras posibles).' }); return; }
+  showUndecided();
+  const left = remainingRates();
+  const twoDirs = pr.candidates.length === 2 && pr.dirs && pr.dirs[0] !== pr.dirs[1];
+  setStatus(left > 0 ? 'Varias velocidades posibles. Probando otro ritmo de cámara para descartar…'
+    : twoDirs && !S.dir ? 'Quedan dos valores según el sentido de giro. Elegí el sentido en Ajustes, o tocá una opción y comprobala con «Estrobo».'
+    : 'Quedan varias opciones. Cargá las RPM aproximadas en Ajustes, o tocá una opción y comprobala con «Estrobo».', 'warn');
+  showCands(pr.candidates);
+}
+
+function measuredRates() {
+  const s = new Set();
+  for (const v of CAM.polar.values()) s.add(Math.round(v.fs * 4) / 4);
+  return s;
+}
+function remainingRates() {
+  // ritmos todavía no medidos (entre los activos)
+  const m = measuredRates();
+  let c = 0;
+  for (let i = 0; i < Math.min(CAM.active, CAM.rates.length); i++) {
+    if (CAM.rateFail.has(i)) continue;
+    if (![...m].some(f => Math.abs(f - CAM.rates[i]) / CAM.rates[i] < 0.02)) c++;
+  }
+  if (!c && CAM.lastAmb && CAM.active < CAM.rates.length) c = 1;
+  return c;
+}
+
+function nextRate() {
+  if (!running) return;
+  if (CAM.rates.length < 2) { newWindow(0); return; }
+  // si sigue habiendo varias opciones con los ritmos activos, se suman más
+  if (CAM.lastAmb && remainingRates() === 0 && CAM.active < CAM.rates.length) CAM.active++;
+  const nAct = Math.min(CAM.active, CAM.rates.length);
+  let i = CAM.rateIdx;
+  for (let k = 0; k < nAct; k++) {
+    i = (i + 1) % nAct;
+    if (!CAM.rateFail.has(i)) break;
+  }
+  if (i === CAM.rateIdx) { newWindow(0); return; }
+  CAM.rateIdx = i;
+  configure();
+  newWindow(0.6);
+}
+
+// ---------- Superposición: círculo de medición y cruz ----------
+const ov = $('ov'), octx = ov.getContext('2d');
+function imgDims() { return { w: INFO.w || 480, h: INFO.h || 640 }; }
+function viewMap() {
+  const r = ov.getBoundingClientRect();
+  const { w, h } = imgDims();
+  const sc = Math.max(r.width / w, r.height / h);
+  return { r, w, h, sc, ox: (r.width - w * sc) / 2, oy: (r.height - h * sc) / 2 };
+}
+function roiPx() {
+  const { w, h } = imgDims();
+  const side = Math.max(16, S.roi.s * Math.min(w, h));
+  const sx = Math.min(w - side, Math.max(0, S.roi.x * w - side / 2));
+  const sy = Math.min(h - side, Math.max(0, S.roi.y * h - side / 2));
+  return { sx, sy, side };
+}
+function drawOverlay() {
+  const dpr = window.devicePixelRatio || 1;
+  const m = viewMap();
+  if (ov.width !== Math.round(m.r.width * dpr) || ov.height !== Math.round(m.r.height * dpr)) { ov.width = Math.round(m.r.width * dpr); ov.height = Math.round(m.r.height * dpr); }
+  octx.clearRect(0, 0, ov.width, ov.height);
+  if (!running) return;
+  const R = roiPx();
+  const X = (vx) => (m.ox + vx * m.sc) * dpr, Y = (vy) => (m.oy + vy * m.sc) * dpr;
+  const cx = X(R.sx + R.side / 2), cy = Y(R.sy + R.side / 2), rad = 0.46 * R.side * m.sc * dpr;
+  octx.lineWidth = 2 * dpr; octx.strokeStyle = 'rgba(255,255,255,.92)'; octx.setLineDash([9 * dpr, 7 * dpr]);
+  octx.beginPath(); octx.arc(cx, cy, rad, 0, 7); octx.stroke();
+  octx.setLineDash([]);
+  octx.beginPath(); octx.moveTo(cx - 12 * dpr, cy); octx.lineTo(cx + 12 * dpr, cy); octx.moveTo(cx, cy - 12 * dpr); octx.lineTo(cx, cy + 12 * dpr); octx.stroke();
+  if (CAM.polarCenter && CAM.polarCenter.auto) {
+    octx.strokeStyle = '#f2c200';
+    octx.beginPath(); octx.arc(X(R.sx + CAM.polarCenter.x * R.side), Y(R.sy + CAM.polarCenter.y * R.side), 7 * dpr, 0, 7); octx.stroke();
+  }
+}
+ov.addEventListener('click', (ev) => {
+  if (!running) return;
+  const m = viewMap();
+  const vx = (ev.clientX - m.r.left - m.ox) / m.sc, vy = (ev.clientY - m.r.top - m.oy) / m.sc;
+  S.roi.x = Math.min(1, Math.max(0, vx / m.w)); S.roi.y = Math.min(1, Math.max(0, vy / m.h)); save();
+  roiChanged();
+});
+function roiChanged() {
+  try { N.setRoi(S.roi.x, S.roi.y, S.roi.s); } catch (e) {}
+  CAM.polar.clear(); CAM.polarCenter = null; CAM.lastUnique = 0; CAM.solved = false; CAM.pick = 0; history = [];
+  ui.cands.innerHTML = ''; delete ui.cands.dataset.key;
+  if (running) { newWindow(0.3); setStatus('Zona cambiada. Midiendo…', 'info'); }
+  renderZone(); drawOverlay();
+}
+function renderZone() { for (const b of document.querySelectorAll('.vt button[data-z]')) b.setAttribute('aria-pressed', String(+b.dataset.z === S.roi.s)); }
+for (const b of document.querySelectorAll('.vt button[data-z]')) b.addEventListener('click', () => { S.roi.s = +b.dataset.z; save(); roiChanged(); });
+$('zCenter').addEventListener('click', () => { S.roi.x = 0.5; S.roi.y = 0.5; save(); roiChanged(); });
+$('torch').addEventListener('click', () => {
+  S.torch = !S.torch; save(); renderTorch();
+  if (running) { configure(); CAM.lum = null; newWindow(0.4); }
+});
+function renderTorch() { $('torch').setAttribute('aria-pressed', String(!!S.torch)); $('torch').disabled = !INFO.torch; }
+
+// la vista previa real va debajo de la página, en el lugar exacto del recuadro
+function syncRect() {
+  const r = $('view').getBoundingClientRect();
+  try { N.setViewRect(r.left, r.top, r.width, r.height); } catch (e) {}
+  drawOverlay();
+}
+if (window.ResizeObserver) new ResizeObserver(syncRect).observe($('view'));
+window.addEventListener('resize', syncRect);
+
+// ---------- Paneles ----------
+const sheets = ['shStrobe', 'shSet', 'shLog'];
+function openSheet(id) { $(id).classList.add('open'); }
+function closeSheet(id) {
+  $(id).classList.remove('open');
+  if (id === 'shStrobe') strobeOff();
+}
+for (const id of sheets) $(id).querySelector('[data-close]').addEventListener('click', () => closeSheet(id));
+window.__back = () => {
+  for (const id of sheets) if ($(id).classList.contains('open')) { closeSheet(id); return true; }
+  return false;
+};
+$('setBtn').addEventListener('click', () => { renderSettings(); openSheet('shSet'); });
+$('logBtn').addEventListener('click', () => { renderLog(); openSheet('shLog'); });
+$('strobeBtn').addEventListener('click', () => {
+  if (running) stop();
+  if (shown && shown.final) S.fpm = Math.round(shown.rpm * 10) / 10;
+  renderStrobe(); openSheet('shStrobe');
+});
+
+// ---------- Ajustes ----------
+function segBind(id, get, set) {
+  const el = $(id);
+  const render = () => { for (const b of el.querySelectorAll('button')) b.setAttribute('aria-pressed', String(String(get()) === b.dataset.v)); };
+  for (const b of el.querySelectorAll('button')) b.addEventListener('click', () => { set(b.dataset.v); save(); render(); });
+  return render;
+}
+const renders = [
+  segBind('maxSeg', () => S.maxRpm, v => S.maxRpm = +v),
+  segBind('tolSeg', () => S.tol, v => S.tol = +v),
+  segBind('dirSeg', () => S.dir, v => S.dir = +v),
+  segBind('winSeg', () => S.win, v => S.win = +v),
+  segBind('expSeg', () => S.exp, v => { S.exp = v; if (running) { stop(); setStatus('Ajuste cambiado. Tocá «Medir».', 'info'); } })
+];
+function renderSettings() { renders.forEach(f => f()); $('approx').value = S.approx || ''; }
+$('approx').addEventListener('change', () => { const v = +$('approx').value; S.approx = v >= 30 ? Math.round(v) : 0; if (!S.approx) $('approx').value = ''; save(); });
+
+// ---------- Lecturas guardadas ----------
+function renderLog() {
+  const ul = $('logList'); ul.innerHTML = '';
+  if (!S.log.length) { ul.innerHTML = '<li class="empty">Todavía no hay lecturas. Cada medición terminada se guarda acá.</li>'; return; }
+  for (const it of S.log) {
+    const li = document.createElement('li');
+    const d = new Date(it.t);
+    const b = document.createElement('b'); b.textContent = fmtR(it.rpm) + ' RPM';
+    const sp = document.createElement('span');
+    sp.textContent = d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) + (it.how && it.how !== 'cámara' ? ' · ' + it.how : '');
+    li.append(b, sp); ul.appendChild(li);
+  }
+}
+$('logClear').addEventListener('click', () => { if (!S.log.length) return; if (confirm('¿Borrar todas las lecturas?')) { S.log = []; save(); renderLog(); } });
+
+// ---------- Estroboscopio con flash ----------
+let strobeOn = false, fineBase = S.fpm;
+function renderStrobe() {
+  $('sFpm').textContent = fmtR(S.fpm);
+  $('sHz').textContent = fmt(S.fpm / 60, 2) + ' destellos por segundo';
+  $('sGo').textContent = strobeOn ? 'Apagar' : 'Encender';
+  $('sGo').classList.toggle('on', strobeOn);
+  $('sUse').disabled = !(S.log.length || (shown && shown.final));
+}
+function setFpm(v, keepFine) {
+  S.fpm = Math.max(30, Math.min(30000, Math.round(v * 10) / 10));
+  if (!keepFine) { fineBase = S.fpm; $('sFine').value = 0; }
+  save(); renderStrobe();
+  if (strobeOn) try { N.strobeSet(S.fpm / 60); } catch (e) {}
+}
+for (const b of document.querySelectorAll('.keys button')) {
+  const act = () => {
+    const k = b.dataset.k;
+    if (k === 'half') setFpm(S.fpm / 2); else if (k === 'double') setFpm(S.fpm * 2); else setFpm(S.fpm + (+k));
+  };
+  b.addEventListener('click', act);
+  // mantener apretado = repetir
+  let rt = 0, rd = 0;
+  const end = () => { clearTimeout(rd); clearInterval(rt); };
+  if (!['half', 'double'].includes(b.dataset.k)) {
+    b.addEventListener('pointerdown', () => { end(); rd = setTimeout(() => { rt = setInterval(act, 90); }, 450); });
+    b.addEventListener('pointerup', end); b.addEventListener('pointerleave', end); b.addEventListener('pointercancel', end);
+  }
+}
+// barra: ajuste fino de ±5 % alrededor del valor
+$('sFine').addEventListener('input', () => setFpm(fineBase * (1 + $('sFine').value / 1000), true));
+$('sFine').addEventListener('change', () => { fineBase = S.fpm; $('sFine').value = 0; });
+$('sGo').addEventListener('click', () => {
+  if (strobeOn) { strobeOff(); return; }
+  if (!INFO.strobe) { $('sStat').textContent = 'Este teléfono no tiene flash.'; return; }
+  strobeOn = true; renderStrobe();
+  $('sStat').className = ''; $('sStat').textContent = 'Encendiendo…';
+  try { N.strobeStart(S.fpm / 60); N.keepOn(true); } catch (e) {}
+});
+function strobeOff(silent) {
+  if (!strobeOn) return;
+  strobeOn = false;
+  try { N.strobeStop(); N.keepOn(false); } catch (e) {}
+  renderStrobe();
+  if (!silent) { $('sStat').className = ''; $('sStat').textContent = ''; }
+}
+function onStrobeStat(d) {
+  const el = $('sStat');
+  if (d.error) { strobeOn = false; renderStrobe(); el.className = 'warn'; el.textContent = d.error; return; }
+  if (d.on === false) { if (strobeOn) { strobeOn = false; renderStrobe(); } return; }
+  if (!strobeOn) return;
+  const real = d.real || 0, tgt = d.target || S.fpm / 60;
+  const off = tgt > 0 ? Math.abs(real - tgt) / tgt : 0;
+  const bad = (d.missed || 0) > 0 || off > 0.01;
+  el.className = bad ? 'warn' : '';
+  el.textContent = bad
+    ? 'Tu flash no alcanza esta frecuencia (logra ' + fmt(real * 60, 0) + ' por minuto). Probá «÷ 2»: también congela el giro.'
+    : 'Flash funcionando: ' + fmt(real * 60, 1) + ' destellos/min · retraso ' + fmt(d.latMs || 0, 1) + ' ms';
+}
+$('sUse').addEventListener('click', () => {
+  const v = shown && shown.final ? shown.rpm : (S.log[0] && S.log[0].rpm);
+  if (v) setFpm(v);
+});
+$('sSave').addEventListener('click', () => {
+  S.log.unshift({ rpm: S.fpm, t: Date.now(), how: 'flash' }); S.log = S.log.slice(0, 100); save();
+  $('sStat').className = ''; $('sStat').textContent = 'Guardado: ' + fmtR(S.fpm) + ' RPM';
+});
+
+// ---------- Inicio ----------
+renderZone(); renderTorch(); renderSettings(); renderLog(); renderStrobe();
+try { N.setRoi(S.roi.x, S.roi.y, S.roi.s); } catch (e) {}
+setTimeout(syncRect, 50);
+if (!INFO.ok) setStatus(INFO.error || 'No encontré la cámara.', 'bad');
+window.__app = { S, CAM, DBG, INFO, get shown() { return shown; } };
+}
+</script>
+</body>
+</html>
