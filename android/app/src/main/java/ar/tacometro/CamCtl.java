@@ -88,6 +88,12 @@ class CamCtl {
 
     final ArrayDeque<byte[]> q = new ArrayDeque<>();
 
+    // dibujo encima de la vista previa
+    volatile Overlay ov;
+    volatile byte[] thumbBuf;
+    volatile int previewFrames = 0;
+    int thumbN = 0;
+
     // estadísticas
     volatile long resExp, resDur;
     volatile int resIso, resFlash = -1;
@@ -125,7 +131,9 @@ class CamCtl {
             }
 
             @Override
-            public void onSurfaceTextureUpdated(SurfaceTexture st) { }
+            public void onSurfaceTextureUpdated(SurfaceTexture st) {
+                if (previewFrames++ == 0 && ov != null) ov.postInvalidate();
+            }
         });
     }
 
@@ -321,6 +329,8 @@ class CamCtl {
             reader.setOnImageAvailableListener(this::onImage, h);
             synchronized (q) { q.clear(); }
             statT0 = 0;
+            previewFrames = 0;
+            thumbBuf = null;
             opening = true;
             final int g = ++gen;
             mgr.openCamera(camId, new CameraDevice.StateCallback() {
@@ -430,6 +440,7 @@ class CamCtl {
         roiY = y;
         roiS = s;
         roiVer++;
+        if (ov != null) ov.postInvalidate();
     }
 
     Range<Integer> bestRange(double f) {
@@ -572,6 +583,10 @@ class CamCtl {
                 q.addLast(out);
                 while (q.size() > 300) q.pollFirst();
             }
+            if (++thumbN % 5 == 0 && ov != null) {
+                thumbBuf = Arrays.copyOfRange(out, 8, out.length);
+                ov.postInvalidate();
+            }
             // estadísticas cada ~1 s
             long now = SystemClock.elapsedRealtime();
             if (statT0 == 0) { statT0 = now; statN = 0; firstTs = ts; }
@@ -586,6 +601,7 @@ class CamCtl {
                 o.put("iso", resIso);
                 o.put("flash", resFlash);
                 o.put("skewMs", resSkew / 1e6);
+                o.put("prevFrames", previewFrames);
                 em.emit("stat", o.toString());
                 statT0 = now;
                 statN = 0;

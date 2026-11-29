@@ -7,7 +7,7 @@
 <style>
 :root{--bg:#0e1013;--card:#171a1f;--card2:#21252c;--line:#2b3038;--txt:#f2f4f7;--mut:#8d95a1;--acc:#f2c200;--ok:#41d17e;--warn:#ffa24a;--bad:#ff6363;--stop:#ff6b3d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:transparent;color:var(--txt);font-family:Roboto,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:Roboto,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
 button{font:inherit;color:inherit;cursor:pointer}
 .app{display:flex;flex-direction:column;height:100%;padding:8px 14px 12px;gap:10px}
 header{display:flex;align-items:center;gap:8px}
@@ -37,8 +37,8 @@ header h1 span{color:var(--acc)}
 .live #thumb{display:block}
 .pill{position:absolute;top:10px;left:10px;max-width:calc(100% - 100px);background:rgba(0,0,0,.5);border-radius:999px;padding:5px 10px;font-size:12px;color:#dfe3e8;font-variant-numeric:tabular-nums;display:none}
 .live .pill{display:block}
-.vt{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:6px;align-items:center}
-.vt button{border:0;border-radius:999px;padding:8px 13px;background:rgba(0,0,0,.5);color:#fff;font-size:14px}
+.vt{display:flex;gap:6px;align-items:center;margin-top:-2px}
+.vt button{border:0;border-radius:999px;padding:9px 13px;background:var(--card);color:var(--txt);font-size:14px}
 .vt button[aria-pressed=true]{background:var(--acc);color:#111;font-weight:600}
 .vt .sp{flex:1}
 #torch{width:40px;height:40px;padding:0;display:grid;place-items:center}
@@ -107,18 +107,15 @@ input[type=range]{width:100%;accent-color:var(--acc);height:34px}
       <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><circle cx="24" cy="24" r="3"/><path d="M24 7v6M24 35v6M7 24h6M35 24h6"/></svg>
       <div id="phTxt">El círculo tiene que abarcar lo que gira (aspas, chaveta, rayos). La cruz va en el centro del eje.</div>
     </div>
-    <canvas id="ov"></canvas>
-    <div class="pill" id="pill">—</div>
-    <canvas id="thumb" width="128" height="128" aria-label="Lo que analiza la app"></canvas>
-    <div class="vt">
-      <button data-z="0.3">Chica</button>
-      <button data-z="0.5">Media</button>
-      <button data-z="0.8">Grande</button>
-      <button id="zCenter">Centrar</button>
-      <span class="sp"></span>
-      <button id="torch" aria-label="Linterna" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 3h10v4l-3 4v10h-4V11L7 7z"/><path d="M12 14v2"/></svg></button>
-    </div>
   </section>
+  <div class="vt">
+    <button data-z="0.3">Chica</button>
+    <button data-z="0.5">Media</button>
+    <button data-z="0.8">Grande</button>
+    <button id="zCenter">Centrar</button>
+    <span class="sp"></span>
+    <button id="torch" aria-label="Linterna" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 3h10v4l-3 4v10h-4V11L7 7z"/><path d="M12 14v2"/></svg></button>
+  </div>
 
   <div class="ctl">
     <button id="go">Medir</button>
@@ -322,6 +319,7 @@ window.__nat = (ev, d) => {
   if (ev === 'permAsk') { if (openWait) openWait.t = performance.now() + 120000; return; }
   if (ev === 'paused') { if (running) { stop(); setStatus('Medición detenida al salir de la app. Tocá «Medir» para seguir.', 'info'); } strobeOff(true); return; }
   if (ev === 'strobe') { onStrobeStat(d); return; }
+  if (ev === 'tap') { if (running) { S.roi.x = d.x; S.roi.y = d.y; save(); roiChanged(); } return; }
 };
 function errText(d) {
   const c = d && d.code;
@@ -435,11 +433,15 @@ async function start() {
   const g = ++runGen;
   $('go').textContent = 'Detener'; $('go').classList.add('on');
   setStatus('Abriendo la cámara…', 'info');
+  syncRect();
+  CAM.pillText = ''; drawOverlay();
+  try { N.showPreview(true); } catch (e) {}
   try {
     await openCam(g);
   } catch (d) {
     if (g !== runGen) return;
     running = false; $('go').textContent = 'Medir'; $('go').classList.remove('on');
+    try { N.showPreview(false); } catch (e) {}
     setStatus(errText(d), 'bad');
     return;
   }
@@ -457,7 +459,7 @@ async function start() {
 function stop() {
   running = false; runGen++;
   if (openWait) { openWait = null; }
-  try { N.stop(); N.keepOn(false); } catch (e) {}
+  try { N.stop(); N.keepOn(false); N.showPreview(false); } catch (e) {}
   cancelAnimationFrame(CAM.pullT); clearInterval(CAM.maintT);
   $('view').classList.remove('live');
   pending.clear();
@@ -498,9 +500,8 @@ function pull() {
   if (s) {
     const b = b64ToBytes(s), rec = 8 + S2;
     const dv = new DataView(b.buffer);
-    let lastImg = null;
-    for (let o = 0; o + rec <= b.length; o += rec) { lastImg = b.subarray(o + 8, o + rec); onFrame(dv.getFloat64(o, true), b.slice(o + 8, o + rec)); }
-    if (++CAM.nOv % 4 === 0) { drawOverlay(); if (lastImg) drawThumb(lastImg); }
+    for (let o = 0; o + rec <= b.length; o += rec) onFrame(dv.getFloat64(o, true), b.slice(o + 8, o + rec));
+
   }
   CAM.pullT = requestAnimationFrame(pull);
 }
@@ -520,15 +521,6 @@ function onFrame(t, img) {
   else if (!CAM.nSolves && !CAM.busy) setStatus('Midiendo a ' + fmt(CAM.rates[CAM.rateIdx], 1) + ' cuadros/s… ' + Math.max(1, Math.ceil(S.win - span)) + ' s', 'info');
 }
 
-// miniatura: lo que la app está analizando (zona del círculo, en grises y con brillo realzado)
-const thumb = $('thumb'), tctx = thumb.getContext('2d'), tImg = tctx.createImageData(SIZE, SIZE);
-function drawThumb(img) {
-  let mx = 1; for (let i = 0; i < S2; i += 13) if (img[i] > mx) mx = img[i];
-  const g = Math.min(8, 230 / mx);
-  const d = tImg.data;
-  for (let i = 0, o = 0; i < S2; i++, o += 4) { const v = Math.min(255, img[i] * g); d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255; }
-  tctx.putImageData(tImg, 0, 0);
-}
 function updateProgress() {
   const span = CAM.times.length ? CAM.times[CAM.times.length - 1] - CAM.times[0] : 0;
   ui.prog.style.width = Math.min(100, 100 * span / S.win) + '%';
@@ -591,7 +583,8 @@ function showPill() {
   if (d.iso) p.push('ISO ' + d.iso);
   // estado del flash que informa la cámara: 3 = encendido
   if (S.torch && INFO.torch) p.push(d.flash === 3 || d.flash === 4 ? 'linterna ✓' : 'linterna ✗');
-  $('pill').textContent = p.join(' · ') || '—';
+  CAM.pillText = p.join(' · ');
+  drawOverlay();
 }
 
 async function finishWindow() {
@@ -758,47 +751,11 @@ function nextRate() {
   newWindow(0.6);
 }
 
-// ---------- Superposición: círculo de medición y cruz ----------
-const ov = $('ov'), octx = ov.getContext('2d');
-function imgDims() { return { w: INFO.w || 480, h: INFO.h || 640 }; }
-function viewMap() {
-  const r = ov.getBoundingClientRect();
-  const { w, h } = imgDims();
-  const sc = Math.max(r.width / w, r.height / h);
-  return { r, w, h, sc, ox: (r.width - w * sc) / 2, oy: (r.height - h * sc) / 2 };
-}
-function roiPx() {
-  const { w, h } = imgDims();
-  const side = Math.max(16, S.roi.s * Math.min(w, h));
-  const sx = Math.min(w - side, Math.max(0, S.roi.x * w - side / 2));
-  const sy = Math.min(h - side, Math.max(0, S.roi.y * h - side / 2));
-  return { sx, sy, side };
-}
+// ---------- Dibujo encima de la cámara (lo hace el teléfono) ----------
 function drawOverlay() {
-  const dpr = window.devicePixelRatio || 1;
-  const m = viewMap();
-  if (ov.width !== Math.round(m.r.width * dpr) || ov.height !== Math.round(m.r.height * dpr)) { ov.width = Math.round(m.r.width * dpr); ov.height = Math.round(m.r.height * dpr); }
-  octx.clearRect(0, 0, ov.width, ov.height);
-  if (!running) return;
-  const R = roiPx();
-  const X = (vx) => (m.ox + vx * m.sc) * dpr, Y = (vy) => (m.oy + vy * m.sc) * dpr;
-  const cx = X(R.sx + R.side / 2), cy = Y(R.sy + R.side / 2), rad = 0.46 * R.side * m.sc * dpr;
-  octx.lineWidth = 2 * dpr; octx.strokeStyle = 'rgba(255,255,255,.92)'; octx.setLineDash([9 * dpr, 7 * dpr]);
-  octx.beginPath(); octx.arc(cx, cy, rad, 0, 7); octx.stroke();
-  octx.setLineDash([]);
-  octx.beginPath(); octx.moveTo(cx - 12 * dpr, cy); octx.lineTo(cx + 12 * dpr, cy); octx.moveTo(cx, cy - 12 * dpr); octx.lineTo(cx, cy + 12 * dpr); octx.stroke();
-  if (CAM.polarCenter && CAM.polarCenter.auto) {
-    octx.strokeStyle = '#f2c200';
-    octx.beginPath(); octx.arc(X(R.sx + CAM.polarCenter.x * R.side), Y(R.sy + CAM.polarCenter.y * R.side), 7 * dpr, 0, 7); octx.stroke();
-  }
+  const c = CAM.polarCenter;
+  try { N.overlay(CAM.pillText || '', c ? c.x : -1, c ? c.y : -1, !!(c && c.auto)); } catch (e) {}
 }
-ov.addEventListener('click', (ev) => {
-  if (!running) return;
-  const m = viewMap();
-  const vx = (ev.clientX - m.r.left - m.ox) / m.sc, vy = (ev.clientY - m.r.top - m.oy) / m.sc;
-  S.roi.x = Math.min(1, Math.max(0, vx / m.w)); S.roi.y = Math.min(1, Math.max(0, vy / m.h)); save();
-  roiChanged();
-});
 function roiChanged() {
   try { N.setRoi(S.roi.x, S.roi.y, S.roi.s); } catch (e) {}
   CAM.polar.clear(); CAM.polarCenter = null; CAM.lastUnique = 0; CAM.solved = false; CAM.pick = 0; history = [];
@@ -836,8 +793,8 @@ window.__back = () => {
   for (const id of sheets) if ($(id).classList.contains('open')) { closeSheet(id); return true; }
   return false;
 };
-$('setBtn').addEventListener('click', () => { renderSettings(); openSheet('shSet'); });
-$('logBtn').addEventListener('click', () => { renderLog(); openSheet('shLog'); });
+$('setBtn').addEventListener('click', () => { if (running) stop(); renderSettings(); openSheet('shSet'); });
+$('logBtn').addEventListener('click', () => { if (running) stop(); renderLog(); openSheet('shLog'); });
 $('strobeBtn').addEventListener('click', () => {
   if (running) stop();
   if (shown && shown.final) S.fpm = Math.round(shown.rpm * 10) / 10;
