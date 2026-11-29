@@ -1562,14 +1562,26 @@ function job(msg, transfer) {
 // ---------- Eventos del teléfono ----------
 let openWait = null;
 window.__nat = (ev, d) => {
-  if (ev === 'opened') { if (openWait) { openWait.res(d); openWait = null; } return; }
+  if (ev === 'opened') {
+    if (openWait) { openWait.res(d); openWait = null; }
+    else if (!running) { try { N.stop(); } catch (e) {} }   // llegó tarde (p. ej. después del permiso): se libera
+    return;
+  }
   if (ev === 'error') {
     if (openWait) { openWait.rej(d); openWait = null; return; }
     if (running) { stop(); setStatus(errText(d), 'bad'); }
     return;
   }
   if (ev === 'warn') { DBG.push({ k: 'warn', d }); return; }
-  if (ev === 'stat') { CAM.stat = d; showPill(); return; }
+  if (ev === 'stat') {
+    CAM.stat = d; showPill();
+    if (running && S.torch && INFO.torch && INFO.manual && S.exp === 'short') {
+      CAM.flashBad = (d.flash === 3 || d.flash === 4) ? 0 : CAM.flashBad + 1;
+      if (CAM.flashBad === 3 && !CAM.solved) setStatus('La linterna no prende con el control manual de la cámara en este teléfono. Usá buena luz, o probá «Exposición: Automática» en Ajustes.', 'warn');
+    }
+    return;
+  }
+  if (ev === 'permAsk') { if (openWait) openWait.t = performance.now() + 120000; return; }
   if (ev === 'paused') { if (running) { stop(); setStatus('Medición detenida al salir de la app. Tocá «Medir» para seguir.', 'info'); } strobeOff(true); return; }
   if (ev === 'strobe') { onStrobeStat(d); return; }
 };
@@ -1587,7 +1599,7 @@ let shown = null, history = [], held = false;
 const CAM = {
   rates: [], rateIdx: 0, active: 3, polar: new Map(), imgs: [], times: [], lastT: -1, settleUntil: 0, epoch: 0, busy: false,
   exp: 1, iso: 800, lum: null, stat: null, pick: 0, solved: false, lastUnique: 0, lastAmb: false, detN: 0, polarCenter: null, polarSig: null,
-  pullT: 0, maintT: 0, fsGuess: 0, rateFail: new Set(), lastChange: 0
+  pullT: 0, maintT: 0, fsGuess: 0, rateFail: new Set(), lastChange: 0, nOv: 0, flashBad: 0
 };
 const alive = (g) => g === runGen && running;
 const SIZE = 128, S2 = SIZE * SIZE;
@@ -1665,9 +1677,11 @@ function configure() { try { N.configure(JSON.stringify(curCfg())); } catch (e) 
 
 function openCam(g) {
   return new Promise((res, rej) => {
-    openWait = { res, rej };
-    try { N.start(JSON.stringify(curCfg())); } catch (e) { openWait = null; rej({ msg: 'No se pudo usar la cámara.' }); }
-    setTimeout(() => { if (openWait && openWait.res === res) { openWait = null; rej({ msg: 'La cámara no respondió. Tocá «Medir» de nuevo.' }); } }, 12000);
+    const w = openWait = { res, rej, t: performance.now() + 12000 };
+    try { N.start(JSON.stringify(curCfg())); } catch (e) { openWait = null; rej({ msg: 'No se pudo usar la cámara.' }); return; }
+    // mientras se muestra el pedido de permiso, se espera más
+    const chk = () => { if (openWait !== w) return; if (performance.now() > w.t) { openWait = null; try { N.stop(); } catch (e) {} rej({ msg: 'La cámara no respondió. Tocá «Medir» de nuevo.' }); } else setTimeout(chk, 500); };
+    setTimeout(chk, 500);
   });
 }
 
@@ -1675,9 +1689,9 @@ async function start() {
   if (!INFO.ok) { setStatus(INFO.error || 'No encontré la cámara.', 'bad'); return; }
   resetReadout();
   Object.assign(CAM, { polar: new Map(), imgs: [], times: [], lastT: -1, busy: false, pick: 0, solved: false, lastUnique: 0, lastAmb: false, detN: 0,
-    polarCenter: null, polarSig: null, lum: null, stat: null, fsGuess: 0, rateFail: new Set(), active: 3, nSolves: 0, lightOK: false, lightT0: 0 });
+    polarCenter: null, polarSig: null, lum: null, stat: null, fsGuess: 0, rateFail: new Set(), active: 3, nSolves: 0, lightOK: false, lightT0: 0, nOv: 0, flashBad: 0, lastChange: 0 });
   CAM.rates = planRates(); CAM.rateIdx = 0;
-  CAM.exp = 1.0;
+  CAM.exp = expLimits().cap;
   CAM.iso = INFO.isoMax ? Math.min(INFO.isoMax, Math.max(INFO.isoMin || 100, 800)) : 800;
   running = true;
   const g = ++runGen;
@@ -1782,18 +1796,30 @@ function updateProgress() {
   ui.prog.style.width = Math.min(100, 100 * span / S.win) + '%';
 }
 
+// Exposición: cada foto es un «destello». Mientras está abierta, la pieza sigue girando
+// y se borronea. Se limita a ~20° de giro a la velocidad máxima buscada:
+// 4.000 RPM → 0,8 ms; 1.500 RPM → 2,2 ms. Si falta luz se sube el ISO, no el tiempo.
+function expLimits() {
+  const fps = CAM.rates[CAM.rateIdx] || 30;
+  const rpmTop = S.approx > 0 ? S.approx * (1 + S.tol) : S.maxRpm;
+  const blurMs = 1000 * 20 / (360 * rpmTop / 60);
+  const min = Math.max(0.05, INFO.expMin || 0.05);
+  const cap = Math.max(min, Math.min(0.8 * 1000 / fps, blurMs, INFO.expMax || 8));
+  return { min, cap };
+}
 // luz: con exposición corta la imagen tiene que quedar clara pero sin quemarse
 function maintenance() {
   if (!running) return;
   const L = CAM.lum;
   if (L == null) return;
   if (!(INFO.manual && S.exp === 'short')) { if (!CAM.lightOK) CAM.lightOK = true; return; }
-  const fps = CAM.rates[CAM.rateIdx] || 30;
-  const expCap = Math.min(8, 0.8 * 1000 / fps, INFO.expMax || 8), expMin = Math.max(0.25, INFO.expMin || 0.05);
-  const isoCap = Math.min(INFO.isoMax || 3200, 3200), isoMin = Math.max(INFO.isoMin || 100, 100);
+  const lim = expLimits(), expCap = lim.cap, expMin = lim.min;
+  const isoCap = INFO.isoMax || 3200, isoMin = Math.max(INFO.isoMin || 100, 100);
+  if (CAM.exp > expCap * 1.001) { CAM.exp = expCap; CAM.lastChange = performance.now(); configure(); newWindow(0.35); return; }
   if (performance.now() - CAM.lastChange < 900) return;
   let changed = false;
-  if (L < 55) {
+  // el cálculo necesita contraste, no una imagen linda: alcanza con un brillo medio-bajo
+  if (L < 35) {
     if (CAM.iso < isoCap * 0.99) { CAM.iso = Math.min(isoCap, CAM.iso * 1.6); changed = true; }
     else if (CAM.exp < expCap * 0.99) { CAM.exp = Math.min(expCap, CAM.exp * 1.6); changed = true; }
   } else if (L > 195) {
@@ -1811,7 +1837,7 @@ function maintenance() {
     setStatus('Midiendo… mantené el teléfono quieto.', 'info');
     newWindow(0);
   }
-  if (L < 30 && CAM.exp >= expCap * 0.99 && !CAM.solved) setStatus('Muy oscuro. Prendé la linterna, acercate o sumá luz.', 'warn');
+  if (L < 18 && CAM.exp >= expCap * 0.99 && CAM.iso >= isoCap * 0.99 && !CAM.solved) setStatus('Muy oscuro para congelar el giro. Acercá el teléfono (la linterna alumbra poco de lejos) o sumá luz.', 'warn');
 }
 
 function showPill() {

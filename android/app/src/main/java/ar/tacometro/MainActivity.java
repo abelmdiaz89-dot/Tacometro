@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
                 strobe.stop();
                 if (!hasCamPerm()) {
                     pendingCfg = cfg;
+                    emit("permAsk", "{}");
                     requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAM);
                     return;
                 }
@@ -220,6 +221,14 @@ public class MainActivity extends Activity {
                 p.leftMargin = (int) Math.round(x * sc);
                 p.topMargin = (int) Math.round(y * sc);
                 tex.setLayoutParams(p);
+                final float rad = 22 * sc;
+                tex.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View v, android.graphics.Outline o) {
+                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad);
+                    }
+                });
+                tex.setClipToOutline(true);
                 cam.onViewSize(p.width, p.height);
             });
         }

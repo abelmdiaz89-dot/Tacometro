@@ -72,6 +72,8 @@ class CamCtl {
     Surface prevSurf;
     volatile boolean wantOpen = false, texAvailable = false;
     int retries = 0;
+    int gen = 0;            // solo se toca en el hilo de la cámara
+    boolean opening = false;
 
     // configuración pedida por la página
     volatile double fps = 30, expMs = 1, iso = 800;
@@ -82,7 +84,7 @@ class CamCtl {
 
     // tabla de muestreo de la zona
     int[] lut;
-    int lutVer = -1, lutW, lutH, lutRs, lutPs;
+    int lutVer = -1, lutW, lutH, lutRs, lutPs, lutLim;
 
     final ArrayDeque<byte[]> q = new ArrayDeque<>();
 
@@ -111,6 +113,7 @@ class CamCtl {
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int hh) {
+                if (prev != null) st.setDefaultBufferSize(prev.getWidth(), prev.getHeight());
                 updateTransform();
             }
 
@@ -136,14 +139,21 @@ class CamCtl {
         inited = true;
         try {
             String back = null;
+            long bestArea = -1;
             for (String id : mgr.getCameraIdList()) {
                 CameraCharacteristics c = mgr.getCameraCharacteristics(id);
                 Integer f = c.get(CameraCharacteristics.LENS_FACING);
                 Boolean fl = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-                if (f != null && f == CameraCharacteristics.LENS_FACING_BACK) {
-                    if (back == null) back = id;
-                    if (flashId == null && fl != null && fl) flashId = id;
-                }
+                if (f == null || f != CameraCharacteristics.LENS_FACING_BACK) continue;
+                if (flashId == null && fl != null && fl) flashId = id;
+                // la cámara principal: compatible y con el sensor más grande (no la macro de 2 MP)
+                int[] cp = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+                boolean bc = false;
+                if (cp != null) for (int x : cp) if (x == CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE) bc = true;
+                if (!bc) continue;
+                Size pa = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
+                long area = pa == null ? 0 : (long) pa.getWidth() * pa.getHeight();
+                if (area > bestArea || (area == bestArea && "0".equals(id))) { bestArea = area; back = id; }
             }
             if (back == null) {
                 String[] ids = mgr.getCameraIdList();
@@ -251,6 +261,7 @@ class CamCtl {
             }
             if (prev != null) { o.put("prevW", prev.getWidth()); o.put("prevH", prev.getHeight()); }
             o.put("orient", orient);
+            o.put("camId", camId);
             o.put("level", hwLevel);
             o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
             o.put("android", Build.VERSION.SDK_INT);
@@ -295,7 +306,7 @@ class CamCtl {
     }
 
     void doOpen() {
-        if (!wantOpen || dev != null) return;
+        if (!wantOpen || dev != null || opening) return;
         init();
         if (initError != null) { em.emit("error", err("init", initError)); wantOpen = false; return; }
         SurfaceTexture st = tex.getSurfaceTexture();
@@ -309,28 +320,33 @@ class CamCtl {
             reader.setOnImageAvailableListener(this::onImage, h);
             synchronized (q) { q.clear(); }
             statT0 = 0;
+            opening = true;
+            final int g = ++gen;
             mgr.openCamera(camId, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(CameraDevice d) {
-                    if (!wantOpen) { d.close(); return; }
+                    opening = false;
+                    if (!wantOpen || g != gen) { d.close(); return; }
                     dev = d;
-                    createSession();
+                    createSession(g);
                 }
 
                 @Override
                 public void onDisconnected(CameraDevice d) {
+                    opening = false;
                     d.close();
-                    if (dev == d) dev = null;
-                    ses = null;
+                    if (dev == d) { dev = null; ses = null; }
+                    if (g != gen) return;
                     if (wantOpen) em.emit("error", err("disc", "Otra app tomó la cámara"));
                     wantOpen = false;
                 }
 
                 @Override
                 public void onError(CameraDevice d, int e) {
+                    opening = false;
                     d.close();
-                    if (dev == d) dev = null;
-                    ses = null;
+                    if (dev == d) { dev = null; ses = null; }
+                    if (g != gen) return;
                     // recién cerrada (por el flash u otra toma): reintentar un poco después
                     if (wantOpen && retries < 4 && (e == ERROR_CAMERA_IN_USE || e == ERROR_MAX_CAMERAS_IN_USE)) {
                         retries++;
@@ -342,25 +358,28 @@ class CamCtl {
                 }
             }, h);
         } catch (SecurityException se) {
+            opening = false;
             wantOpen = false;
             em.emit("error", err("perm", "Sin permiso de cámara"));
         } catch (CameraAccessException ce) {
+            opening = false;
             if (wantOpen && retries < 4) { retries++; h.postDelayed(this::doOpen, 350); return; }
             wantOpen = false;
             em.emit("error", err("access", "No se pudo abrir la cámara: " + ce.getMessage()));
         } catch (Exception ex) {
+            opening = false;
             wantOpen = false;
             em.emit("error", err("open", "No se pudo abrir la cámara: " + ex.getMessage()));
         }
     }
 
     @SuppressWarnings("deprecation")
-    void createSession() {
+    void createSession(final int g) {
         try {
             dev.createCaptureSession(Arrays.asList(prevSurf, reader.getSurface()), new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(CameraCaptureSession s) {
-                    if (dev == null || !wantOpen) { s.close(); return; }
+                    if (dev == null || !wantOpen || g != gen) { s.close(); return; }
                     ses = s;
                     applyRequest();
                     updateTransform();
@@ -369,6 +388,11 @@ class CamCtl {
 
                 @Override
                 public void onConfigureFailed(CameraCaptureSession s) {
+                    try { s.close(); } catch (Exception ignored) { }
+                    if (g != gen) return;
+                    try { if (dev != null) dev.close(); } catch (Exception ignored) { }
+                    dev = null;
+                    wantOpen = false;
                     em.emit("error", err("session", "La cámara no aceptó la configuración"));
                 }
             }, h);
@@ -380,6 +404,9 @@ class CamCtl {
     void close() {
         wantOpen = false;
         h.post(() -> {
+            gen++;
+            opening = false;
+            try { if (ses != null) { ses.stopRepeating(); ses.abortCaptures(); } } catch (Exception ignored) { }
             try { if (ses != null) ses.close(); } catch (Exception ignored) { }
             ses = null;
             try { if (dev != null) dev.close(); } catch (Exception ignored) { }
@@ -416,6 +443,17 @@ class CamCtl {
         return best;
     }
 
+    /** el rango más amplio que incluye estos cuadros/s (p. ej. [15,30]) */
+    Range<Integer> rangeCovering(double f) {
+        if (aeR == null) return null;
+        Range<Integer> best = null;
+        for (Range<Integer> r : aeR) {
+            if (r.getUpper() + 0.5 < f || r.getLower() - 0.5 > f) continue;
+            if (best == null || (r.getUpper() - r.getLower()) > (best.getUpper() - best.getLower())) best = r;
+        }
+        return best;
+    }
+
     void applyRequest() {
         if (dev == null || ses == null || reader == null || prevSurf == null) return;
         try {
@@ -426,6 +464,9 @@ class CamCtl {
             if (afVideo) b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
             else if (afPicture) b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+            b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_OFF);
+            b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST);
+            b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST);
             long frameNs = (long) (1e9 / Math.max(1, fps));
             frameNs = Math.max(minFrameNs, Math.min(maxFrameNs, frameNs));
             if (manual && manualExp) {
@@ -438,6 +479,9 @@ class CamCtl {
                 int s = (int) Math.round(iso);
                 s = Math.max(isoR.getLower(), Math.min(isoR.getUpper(), s));
                 b.set(CaptureRequest.SENSOR_SENSITIVITY, s);
+                // algunos MediaTek eligen el modo del sensor según este rango aun en manual
+                Range<Integer> rc = rangeCovering(1e9 / frameNs);
+                if (rc != null) b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, rc);
             } else {
                 b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON);
                 Range<Integer> r = bestRange(fps);
@@ -463,7 +507,7 @@ class CamCtl {
     }
 
     // ---------------- cuadros ----------------
-    void buildLut(int w, int hh, int rs, int ps) {
+    void buildLut(int w, int hh, int rs, int ps, int lim) {
         double Dw = swapped() ? hh : w, Dh = swapped() ? w : hh;
         double side = Math.max(16, roiS * Math.min(Dw, Dh));
         double x0 = Math.max(0, Math.min(Dw - side, roiX * Dw - side / 2));
@@ -485,7 +529,7 @@ class CamCtl {
                     }
                     sx = Math.max(0, Math.min(w - 1, sx));
                     sy = Math.max(0, Math.min(hh - 1, sy));
-                    L[(oy * OUT + ox) * 4 + k] = sy * rs + sx * ps;
+                    L[(oy * OUT + ox) * 4 + k] = Math.min(lim - 1, sy * rs + sx * ps);
                 }
             }
         }
@@ -504,18 +548,18 @@ class CamCtl {
             int rs = p.getRowStride(), ps = p.getPixelStride();
             int w = im.getWidth(), hh = im.getHeight();
             int ver = roiVer;
-            if (lut == null || ver != lutVer || w != lutW || hh != lutH || rs != lutRs || ps != lutPs) {
-                buildLut(w, hh, rs, ps);
+            int lim = bb.limit();
+            if (lut == null || ver != lutVer || w != lutW || hh != lutH || rs != lutRs || ps != lutPs || lim != lutLim) {
+                buildLut(w, hh, rs, ps, lim);
                 lutVer = ver;
+                lutLim = lim;
             }
             int[] L = lut;
-            int lim = bb.limit();
             byte[] out = new byte[8 + OUT * OUT];
             long bits = Double.doubleToLongBits(ts / 1e9);
             for (int k = 0; k < 8; k++) out[k] = (byte) (bits >>> (8 * k));
             for (int i = 0, j = 0; i < OUT * OUT; i++, j += 4) {
                 int a = L[j], b = L[j + 1], c = L[j + 2], d = L[j + 3];
-                if (d >= lim) { a = Math.min(a, lim - 1); b = Math.min(b, lim - 1); c = Math.min(c, lim - 1); d = lim - 1; }
                 int s = (bb.get(a) & 255) + (bb.get(b) & 255) + (bb.get(c) & 255) + (bb.get(d) & 255);
                 out[8 + i] = (byte) ((s + 2) >> 2);
             }
@@ -541,7 +585,8 @@ class CamCtl {
                 statN = 0;
                 firstTs = ts;
             }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            android.util.Log.w("Tacometro", "onImage", ex);
         } finally {
             if (im != null) im.close();
         }

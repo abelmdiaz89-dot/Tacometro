@@ -93,8 +93,8 @@ class Strobe {
             while (run) {
                 double f = hz;
                 long per = (long) (1e9 / f);
-                // destello corto: 1/6 del período, entre 1 y 6 ms
-                long on = Math.max(1_000_000L, Math.min(6_000_000L, per / 6));
+                // destello lo más corto posible: el apagado ya demora lo suyo
+                long on = 0;
                 waitUntil(next);
                 long t0 = System.nanoTime();
                 if (!torch(id, true)) { missed++; }
