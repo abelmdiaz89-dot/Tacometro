@@ -7,7 +7,7 @@
 <style>
 :root{--bg:#0e1013;--card:#171a1f;--card2:#21252c;--line:#2b3038;--txt:#f2f4f7;--mut:#8d95a1;--acc:#f2c200;--ok:#41d17e;--warn:#ffa24a;--bad:#ff6363;--stop:#ff6b3d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:Roboto,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:transparent;color:var(--txt);font-family:Roboto,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
 button{font:inherit;color:inherit;cursor:pointer}
 .app{display:flex;flex-direction:column;height:100%;padding:8px 14px 12px;gap:10px}
 header{display:flex;align-items:center;gap:8px}
@@ -33,7 +33,9 @@ header h1 span{color:var(--acc)}
 .ph svg{width:46px;height:46px;stroke:#4b525d;fill:none;stroke-width:1.6}
 .live .ph{display:none}
 #ov{position:absolute;inset:0;width:100%;height:100%}
-.pill{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.5);border-radius:999px;padding:5px 10px;font-size:12px;color:#dfe3e8;font-variant-numeric:tabular-nums;display:none}
+#thumb{position:absolute;top:10px;right:10px;width:72px;height:72px;border-radius:12px;border:2px solid rgba(255,255,255,.7);display:none;image-rendering:pixelated;background:#000}
+.live #thumb{display:block}
+.pill{position:absolute;top:10px;left:10px;max-width:calc(100% - 100px);background:rgba(0,0,0,.5);border-radius:999px;padding:5px 10px;font-size:12px;color:#dfe3e8;font-variant-numeric:tabular-nums;display:none}
 .live .pill{display:block}
 .vt{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:6px;align-items:center}
 .vt button{border:0;border-radius:999px;padding:8px 13px;background:rgba(0,0,0,.5);color:#fff;font-size:14px}
@@ -107,6 +109,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:34px}
     </div>
     <canvas id="ov"></canvas>
     <div class="pill" id="pill">—</div>
+    <canvas id="thumb" width="128" height="128" aria-label="Lo que analiza la app"></canvas>
     <div class="vt">
       <button data-z="0.3">Chica</button>
       <button data-z="0.5">Media</button>
@@ -127,7 +130,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:34px}
 <div class="sheet" id="shStrobe" role="dialog" aria-label="Estroboscopio">
   <div class="sh"><h2>Estroboscopio con flash</h2><button class="ib" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sb">
-    <div class="sfreq"><div id="sFpm">1.500</div><span class="unit">destellos por minuto</span><div id="sHz">25,00 por segundo</div></div>
+    <div class="sfreq"><div id="sFpm">1.500</div><span class="unit">RPM</span><div id="sHz">—</div></div>
     <input type="range" id="sFine" min="-50" max="50" value="0" step="1" aria-label="Ajuste fino">
     <div class="keys">
       <button data-k="half">÷ 2</button><button data-k="-10">− 10</button><button data-k="+10">+ 10</button>
@@ -142,8 +145,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:34px}
     <div class="grp">
       <h3>Cómo se usa</h3>
       <p>Apuntá el flash a lo que gira, con poca luz alrededor. Mové la barra o los botones hasta que se vea <b>quieto</b>.</p>
-      <p>• Si se ve quieto con <b>una sola imagen</b>, las RPM son los destellos por minuto… o un múltiplo: tocá «× 2». Si con × 2 se ve <b>doble</b>, la correcta era la anterior.<br>• Con aspas iguales, pegá un trozo de cinta en una sola aspa para no confundirte.<br>• Con la medición de la cámara, «Usar la última medición» deja el flash listo para comprobarla.</p>
-      <p class="small">El flash de cada teléfono tiene un límite: abajo se muestra cuántos destellos por segundo logra de verdad el tuyo.</p>
+      <p>• Si se ve quieto con <b>una sola imagen</b>, la velocidad es el número de arriba… o un múltiplo: tocá «× 2». Si con × 2 se ve <b>doble</b>, la correcta era la anterior.<br>• Con aspas iguales, pegá un trozo de cinta en una sola aspa para no confundirte.<br>• «Usar la última medición» deja el flash listo para comprobar lo que midió la cámara.</p>
+      <p class="small">El LED de un teléfono no puede destellar muy rápido (el tuyo llega a unos 20–25 por segundo). Para velocidades altas la app destella <b>una vez cada 2, 3 o más vueltas</b>: la pieza se ve igual de quieta (como un estroboscopio profesional en «submúltiplo»), solo que parpadea más. Así llega hasta 6.000 RPM.</p>
     </div>
   </div>
 </div>
@@ -154,8 +157,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:34px}
   <div class="sb">
     <div class="grp">
       <h3>RPM máximas</h3>
-      <p>La velocidad más alta que podría tener. Si no sabés, dejá 3.000.</p>
-      <div class="seg" id="maxSeg"><button data-v="1500">1.500</button><button data-v="3000">3.000</button><button data-v="6000">6.000</button></div>
+      <p>La velocidad más alta que podría tener. Si no sabés, dejá 4.000.</p>
+      <div class="seg" id="maxSeg"><button data-v="1500">1.500</button><button data-v="4000">4.000</button><button data-v="6000">6.000</button></div>
     </div>
     <div class="grp">
       <h3>RPM aproximadas <span class="small">(opcional)</span></h3>
@@ -1482,10 +1485,11 @@ const N = window.Native;
 const ui = { rpm: $('rpm'), hz: $('hz'), sig: $('sig'), status: $('status'), cands: $('cands'), prog: $('prog') };
 
 // ---------- Ajustes ----------
-const S = { v: 1, maxRpm: 3000, approx: 0, tol: 0.05, dir: 0, win: 4, exp: 'short', torch: true, roi: { x: 0.5, y: 0.5, s: 0.8 }, fpm: 1500, log: [] };
+const S = { v: 2, maxRpm: 4000, approx: 0, tol: 0.05, dir: 0, win: 4, exp: 'short', torch: true, roi: { x: 0.5, y: 0.5, s: 0.8 }, fpm: 1500, log: [] };
 try { Object.assign(S, JSON.parse(localStorage.getItem('tacometro') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('tacometro', JSON.stringify(S)); } catch (e) {} };
-if (![1500, 3000, 6000].includes(+S.maxRpm)) S.maxRpm = 3000;
+if (S.v !== 2) { S.v = 2; S.maxRpm = 4000; }
+if (![1500, 4000, 6000].includes(+S.maxRpm)) S.maxRpm = 4000;
 if (!(S.approx >= 30)) S.approx = 0;
 if (![0.05, 0.1, 0.2].includes(+S.tol)) S.tol = 0.05;
 if (![0, 1, -1].includes(S.dir)) S.dir = 0;
@@ -1742,8 +1746,9 @@ function pull() {
   if (s) {
     const b = b64ToBytes(s), rec = 8 + S2;
     const dv = new DataView(b.buffer);
-    for (let o = 0; o + rec <= b.length; o += rec) onFrame(dv.getFloat64(o, true), b.slice(o + 8, o + rec));
-    if (++CAM.nOv % 4 === 0) drawOverlay();
+    let lastImg = null;
+    for (let o = 0; o + rec <= b.length; o += rec) { lastImg = b.subarray(o + 8, o + rec); onFrame(dv.getFloat64(o, true), b.slice(o + 8, o + rec)); }
+    if (++CAM.nOv % 4 === 0) { drawOverlay(); if (lastImg) drawThumb(lastImg); }
   }
   CAM.pullT = requestAnimationFrame(pull);
 }
@@ -1763,6 +1768,15 @@ function onFrame(t, img) {
   else if (!CAM.nSolves && !CAM.busy) setStatus('Midiendo a ' + fmt(CAM.rates[CAM.rateIdx], 1) + ' cuadros/s… ' + Math.max(1, Math.ceil(S.win - span)) + ' s', 'info');
 }
 
+// miniatura: lo que la app está analizando (zona del círculo, en grises y con brillo realzado)
+const thumb = $('thumb'), tctx = thumb.getContext('2d'), tImg = tctx.createImageData(SIZE, SIZE);
+function drawThumb(img) {
+  let mx = 1; for (let i = 0; i < S2; i += 13) if (img[i] > mx) mx = img[i];
+  const g = Math.min(8, 230 / mx);
+  const d = tImg.data;
+  for (let i = 0, o = 0; i < S2; i++, o += 4) { const v = Math.min(255, img[i] * g); d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255; }
+  tctx.putImageData(tImg, 0, 0);
+}
 function updateProgress() {
   const span = CAM.times.length ? CAM.times[CAM.times.length - 1] - CAM.times[0] : 0;
   ui.prog.style.width = Math.min(100, 100 * span / S.win) + '%';
@@ -1806,6 +1820,8 @@ function showPill() {
   if (d.fps) p.push(fmt(d.fps, 1) + ' cuadros/s');
   if (d.expMs) p.push(fmt(d.expMs, d.expMs < 10 ? 1 : 0) + ' ms');
   if (d.iso) p.push('ISO ' + d.iso);
+  // estado del flash que informa la cámara: 3 = encendido
+  if (S.torch && INFO.torch) p.push(d.flash === 3 || d.flash === 4 ? 'linterna ✓' : 'linterna ✗');
   $('pill').textContent = p.join(' · ') || '—';
 }
 
@@ -2050,10 +2066,17 @@ function renderLog() {
 $('logClear').addEventListener('click', () => { if (!S.log.length) return; if (confirm('¿Borrar todas las lecturas?')) { S.log = []; save(); renderLog(); } });
 
 // ---------- Estroboscopio con flash ----------
-let strobeOn = false, fineBase = S.fpm;
+// Para congelar R RPM alcanza con destellar a R/60/k por segundo (una vez cada k vueltas):
+// la pieza está en la misma posición en cada destello. k se elige según el límite real
+// del flash de este teléfono (se aprende con las mediciones del propio flash).
+if (!(S.strobeMax >= 4 && S.strobeMax <= 200)) S.strobeMax = 20;
+let strobeOn = false, fineBase = S.fpm, lastAdj = 0;
+const strobeK = () => Math.max(1, Math.ceil(S.fpm / 60 / S.strobeMax - 1e-9));
+const strobeHz = () => S.fpm / 60 / strobeK();
 function renderStrobe() {
   $('sFpm').textContent = fmtR(S.fpm);
-  $('sHz').textContent = fmt(S.fpm / 60, 2) + ' destellos por segundo';
+  const k = strobeK();
+  $('sHz').textContent = (k > 1 ? '1 destello cada ' + k + ' vueltas · ' : '') + fmt(strobeHz(), 2) + ' destellos/s';
   $('sGo').textContent = strobeOn ? 'Apagar' : 'Encender';
   $('sGo').classList.toggle('on', strobeOn);
   $('sUse').disabled = !(S.log.length || (shown && shown.final));
@@ -2062,7 +2085,7 @@ function setFpm(v, keepFine) {
   S.fpm = Math.max(30, Math.min(30000, Math.round(v * 10) / 10));
   if (!keepFine) { fineBase = S.fpm; $('sFine').value = 0; }
   save(); renderStrobe();
-  if (strobeOn) try { N.strobeSet(S.fpm / 60); } catch (e) {}
+  if (strobeOn) try { N.strobeSet(strobeHz()); } catch (e) {}
 }
 for (const b of document.querySelectorAll('.keys button')) {
   const act = () => {
@@ -2084,9 +2107,9 @@ $('sFine').addEventListener('change', () => { fineBase = S.fpm; $('sFine').value
 $('sGo').addEventListener('click', () => {
   if (strobeOn) { strobeOff(); return; }
   if (!INFO.strobe) { $('sStat').textContent = 'Este teléfono no tiene flash.'; return; }
-  strobeOn = true; renderStrobe();
+  strobeOn = true; renderStrobe(); lastAdj = performance.now();
   $('sStat').className = ''; $('sStat').textContent = 'Encendiendo…';
-  try { N.strobeStart(S.fpm / 60); N.keepOn(true); } catch (e) {}
+  try { N.strobeStart(strobeHz()); N.keepOn(true); } catch (e) {}
 });
 function strobeOff(silent) {
   if (!strobeOn) return;
@@ -2100,13 +2123,22 @@ function onStrobeStat(d) {
   if (d.error) { strobeOn = false; renderStrobe(); el.className = 'warn'; el.textContent = d.error; return; }
   if (d.on === false) { if (strobeOn) { strobeOn = false; renderStrobe(); } return; }
   if (!strobeOn) return;
-  const real = d.real || 0, tgt = d.target || S.fpm / 60;
+  const real = d.real || 0, tgt = d.target || strobeHz();
   const off = tgt > 0 ? Math.abs(real - tgt) / tgt : 0;
-  const bad = (d.missed || 0) > 0 || off > 0.01;
-  el.className = bad ? 'warn' : '';
-  el.textContent = bad
-    ? 'Tu flash no alcanza esta frecuencia (logra ' + fmt(real * 60, 0) + ' por minuto). Probá «÷ 2»: también congela el giro.'
-    : 'Flash funcionando: ' + fmt(real * 60, 1) + ' destellos/min · retraso ' + fmt(d.latMs || 0, 1) + ' ms';
+  const bad = (d.missed || 0) > 0 || off > 0.015;
+  if (bad && real > 1 && performance.now() - lastAdj > 1200) {
+    // el flash no llega: se baja el límite y se destella cada más vueltas
+    lastAdj = performance.now();
+    S.strobeMax = Math.max(4, Math.min(S.strobeMax, tgt) * 0.85); save();
+    try { N.strobeSet(strobeHz()); } catch (e) {}
+    renderStrobe();
+    el.className = 'warn'; el.textContent = 'Ajustando al límite de tu flash…';
+    return;
+  }
+  if (bad) return;
+  const k = strobeK();
+  el.className = '';
+  el.textContent = 'Flash estable: ' + fmt(real, 2) + ' destellos/s' + (k > 1 ? ' (1 cada ' + k + ' vueltas)' : '') + ' · retraso ' + fmt(d.latMs || 0, 1) + ' ms';
 }
 $('sUse').addEventListener('click', () => {
   const v = shown && shown.final ? shown.rpm : (S.log[0] && S.log[0].rpm);
